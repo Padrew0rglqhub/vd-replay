@@ -1,0 +1,142 @@
+<UserControl x:Class="VdReplay.App.Views.TopBarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:t="clr-namespace:VdReplay.App.Theme"
+             Foreground="{StaticResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+             Height="36">
+    <UserControl.Resources>
+        <!-- przycisk kategorii na listwie (Analytics / Trading / Informational) -->
+        <Style x:Key="TopTab" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="NaN"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+    </UserControl.Resources>
+    <Border x:Name="Bar" Background="{StaticResource BackBrush}" MouseLeftButtonDown="OnBarMouseDown">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- lewo: logo (ekran sesji), kategorie paneli, Bind -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                <Button x:Name="LogoButton" Style="{StaticResource TopTab}" Padding="6,0" Command="{Binding ToggleSessionScreenCommand}"
+                        ToolTip="Sessions (temporary screen until the dashboard)">
+                    <Image Source="/Assets/logo-vd-jasne-320.png" Width="30" Height="21" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Button>
+                <Border Width="1" Height="16" Background="{StaticResource LineStrongBrush}" Margin="8,0,6,0"/>
+                <Button x:Name="AnalyticsButton" Style="{StaticResource TopTab}" Click="OnCategoryClick" Tag="Analytics">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Analytics" FontSize="12.5" VerticalAlignment="Center"/>
+                        <t:Icon Data="{StaticResource IconChevronDown}" Width="12" Height="12" Margin="4,1,0,0" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="TradingButton" Style="{StaticResource TopTab}" Click="OnCategoryClick" Tag="Trading">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Trading" FontSize="12.5" VerticalAlignment="Center"/>
+                        <t:Icon Data="{StaticResource IconChevronDown}" Width="12" Height="12" Margin="4,1,0,0" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="InformationalButton" Style="{StaticResource TopTab}" Click="OnCategoryClick" Tag="Informational">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Informational" FontSize="12.5" VerticalAlignment="Center"/>
+                        <t:Icon Data="{StaticResource IconChevronDown}" Width="12" Height="12" Margin="4,1,0,0" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </Button>
+                <Border Width="1" Height="16" Background="{StaticResource LineStrongBrush}" Margin="8,0,4,0"/>
+                <Button x:Name="BindButton" Style="{StaticResource TopTab}" Click="OnBindClick"
+                        ToolTip="Create bind: paint over the panels to glue them into one window (Esc or right click cancels)">
+                    <StackPanel Orientation="Horizontal">
+                        <t:Icon Data="{StaticResource IconBrush}" Width="16" Height="16"/>
+                        <TextBlock Text="Bind" FontSize="12.5" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Border Width="1" Height="16" Background="{StaticResource LineStrongBrush}" Margin="8,0,4,0"/>
+                <Button x:Name="GetDataButton" Style="{StaticResource TopTab}" Click="OnGetDataClick"
+                        ToolTip="Get data: free Dukascopy data (CFD / FX / spot) or import your own tick file">
+                    <TextBlock Text="Get data" FontSize="12.5" VerticalAlignment="Center"/>
+                </Button>
+            </StackPanel>
+
+            <!-- środek: wskaźnik ładowania i czerwony komunikat -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <StackPanel.Visibility>
+                        <Binding Path="Replay.IsLoading"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                    </StackPanel.Visibility>
+                    <Ellipse x:Name="LoaderDot" Width="8" Height="8" Fill="{StaticResource AccentBrush}">
+                        <Ellipse.Triggers>
+                            <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                        <DoubleAnimation Storyboard.TargetName="LoaderDot" Storyboard.TargetProperty="Opacity" From="1" To="0.2" Duration="0:0:0.5"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </Ellipse.Triggers>
+                    </Ellipse>
+                    <TextBlock Text="{Binding Replay.LoadingText}" FontSize="11.5" Margin="6,0,0,0" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock x:Name="NoticeText" Text="{Binding Replay.Notice}" FontSize="12" Foreground="{StaticResource DangerBrush}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420"/>
+            </StackPanel>
+
+            <!-- prawo: sesja i czas replaya, workspace, zegar, ustawienia, okno -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Border Margin="0,0,12,0" VerticalAlignment="Center" Padding="7,1,7,2" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource LineStrongBrush}"
+                        ToolTip="MCP server for your AI app — settings in Settings, AI &amp; MCP" Cursor="Hand" MouseLeftButtonUp="OnMcpClick">
+                    <Border.Visibility><Binding Path="Mcp.StatusVisible" FallbackValue="Collapsed"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></Border.Visibility>
+                    <TextBlock Text="{Binding Mcp.StatusText}" FontSize="11.5" Foreground="{StaticResource TextSoftBrush}"/>
+                </Border>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="Replay session (click the VD logo to switch)">
+                    <TextBlock Text="{Binding Replay.SessionTitle}" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               FontSize="12.5" Foreground="{StaticResource TextSoftBrush}"/>
+                    <TextBlock Text="{Binding Replay.TimeText}" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Margin="10,0,0,0"
+                               Foreground="{StaticResource TextBrush}" Typography.NumeralAlignment="Tabular"/>
+                </StackPanel>
+                <Button x:Name="WorkspaceButton" Style="{StaticResource TopTab}" Click="OnWorkspaceClick" Margin="0,0,8,0"
+                        ToolTip="Workspaces: saved window layouts" IsEnabled="{Binding Workspaces.Enabled}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Workspace:" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Workspaces.ActiveName}" FontSize="12.5" Margin="5,0,0,0" VerticalAlignment="Center" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                        <t:Icon Data="{StaticResource IconChevronDown}" Width="12" Height="12" Margin="4,1,0,0" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="{Binding ClockText}" VerticalAlignment="Center" FontSize="12.5" Margin="4,0,10,0"
+                           Foreground="{StaticResource TextSoftBrush}"/>
+                <Button x:Name="SettingsButton" Style="{StaticResource GhostButton}" Width="32" Height="28" Margin="0,0,6,0"
+                        ToolTip="Settings (all platform settings in one window)" Click="OnSettingsClick">
+                    <t:Icon Data="{StaticResource IconGear}" Width="18" Height="18"/>
+                </Button>
+                <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" ToolTip="Minimize">
+                    <t:Icon Data="{StaticResource IconMinimize}" Width="18" Height="18"/>
+                </Button>
+                <Button Style="{StaticResource CaptionButton}" Click="OnMaximize">
+                    <t:Icon Width="18" Height="18">
+                        <t:Icon.Style>
+                            <Style TargetType="t:Icon">
+                                <Setter Property="Data" Value="{StaticResource IconMaximize}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMaximized}" Value="True">
+                                        <Setter Property="Data" Value="{StaticResource IconRestore}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </t:Icon.Style>
+                    </t:Icon>
+                </Button>
+                <Button Style="{StaticResource CaptionCloseButton}" Click="OnClose" ToolTip="Close">
+                    <t:Icon Data="{StaticResource IconClose}" Width="18" Height="18"/>
+                </Button>
+            </StackPanel>
+
+            <Popup x:Name="CategoryPopup" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"/>
+            <Popup x:Name="WorkspacePopup" PlacementTarget="{Binding ElementName=WorkspaceButton}" Placement="Bottom" VerticalOffset="4"
+                   StaysOpen="False" AllowsTransparency="True"/>
+        </Grid>
+    </Border>
+</UserControl>

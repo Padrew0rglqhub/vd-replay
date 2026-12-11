@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VdReplay.App/VdReplay.App.csproj" />
+    <Project Path="src/VdReplay.Core/VdReplay.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VdReplay.Core.Tests/VdReplay.Core.Tests.csproj" />
+  </Folder>
+</Solution>

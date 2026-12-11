@@ -1,0 +1,261 @@
+<UserControl x:Class="VdReplay.App.Views.ChartCardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:t="clr-namespace:VdReplay.App.Theme"
+             xmlns:v="clr-namespace:VdReplay.App.Views"
+             Foreground="{StaticResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13">
+    <Border ClipToBounds="True">
+        <Border.Style>
+            <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding ShowActiveEdge}" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource AccentEdgeBrush}"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="28"/>
+                <RowDefinition Height="1"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <!-- nagłówek = uchwyt przesuwania okna panelu (Tag PanelDrag); menu = menu panelu -->
+            <Grid Grid.Row="0" x:Name="Header" Tag="PanelDrag" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="MenuButton" Style="{StaticResource GhostButton}" Width="26" Height="22" Margin="4,0,0,0" ToolTip="Panel menu" Click="OnMenuClick" Focusable="False">
+                        <t:Icon Data="{StaticResource IconMenu}" Width="16" Height="16"/>
+                    </Button>
+                    <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Margin="6,0,14,0"
+                               VerticalAlignment="Center" Foreground="{StaticResource TextSoftBrush}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel.Visibility>
+                        <Binding Path="IsCandleChart"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                    </StackPanel.Visibility>
+                    <ItemsControl ItemsSource="{Binding Intervals}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource ChipButton}" Content="{Binding Label}" ToolTip="{Binding Hint}"
+                                        Command="{Binding DataContext.SetIntervalCommand, RelativeSource={RelativeSource AncestorType=v:ChartCardView}}"
+                                        CommandParameter="{Binding Value}" MouseRightButtonUp="OnIntervalRightClick"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="AddIntervalButton" Style="{StaticResource GhostButton}" Width="22" Height="20" Margin="2,0,0,0"
+                            ToolTip="Add a custom interval (e.g. 90m, 2h, 2D)" Click="OnAddIntervalClick">
+                        <t:Icon Data="{StaticResource IconPlus}" Width="14" Height="14"/>
+                    </Button>
+                    <Popup x:Name="AddPopup" PlacementTarget="{Binding ElementName=AddIntervalButton}" Placement="Bottom" VerticalOffset="6"
+                           StaysOpen="False" AllowsTransparency="True">
+                        <Border Style="{StaticResource Card}" Width="210" Padding="14,12" Background="{StaticResource ControlBrush}"
+                                BorderBrush="{StaticResource LineStrongBrush}">
+                            <StackPanel>
+                                <TextBlock Text="Custom interval" FontWeight="SemiBold" FontSize="13"/>
+                                <TextBox x:Name="AddBox" Margin="0,8,0,0" MaxLength="8" KeyDown="OnAddBoxKeyDown"/>
+                                <TextBlock x:Name="AddHint" Text="Minutes (m), hours (h) or days (D): 90m, 2h, 2D. Enter to add." TextWrapping="Wrap"
+                                           Foreground="{StaticResource MutedBrush}" FontSize="11.5" Margin="0,6,0,0"/>
+                                <TextBlock x:Name="AddError" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,6,0,0"
+                                           TextWrapping="Wrap" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Border Width="1" Height="14" Background="{StaticResource LineStrongBrush}" Margin="8,0"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Sessions}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource ChipButton}" Content="{Binding Label}"
+                                        Command="{Binding DataContext.SetSessionCommand, RelativeSource={RelativeSource AncestorType=v:ChartCardView}}"
+                                        CommandParameter="{Binding Value}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Width="1" Height="14" Background="{StaticResource LineStrongBrush}" Margin="8,0"/>
+                    <Button x:Name="IndicatorsButton" Style="{StaticResource ChipButton}" Content="Indicators" ToolTip="Add an indicator to this chart" Click="OnIndicatorsClick">
+                        <Button.Visibility>
+                            <Binding Path="IsCandleChart"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                        </Button.Visibility>
+                    </Button>
+                    <StackPanel x:Name="TpoBar" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel.Visibility>
+                            <Binding Path="IsTpo"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                        </StackPanel.Visibility>
+                        <Button x:Name="TpoAggButton" Style="{StaticResource ChipButton}" Content="AGGREGATION" ToolTip="Build from, profile aggregation, history, step" Click="OnTpoAggClick"/>
+                        <Button x:Name="TpoStyleButton" Style="{StaticResource ChipButton}" Content="STYLE" ToolTip="Display, coloring, POC, IB, midpoint, value area" Click="OnTpoStyleClick"/>
+                        <Button x:Name="TpoVolumeButton" Content="VOLUME ANALYSIS" ToolTip="Volume profile next to the letters" Click="OnTpoVolumeClick">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TpoVolumeShown}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button x:Name="TpoStatsButton" Width="28" Height="22" Margin="2,0,0,0" ToolTip="Show/Hide TPO statistics" Click="OnTpoStatsClick">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TpoStatsShown}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <t:Icon Data="{StaticResource IconList}" Width="16" Height="16"/>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding BackgroundText}" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
+                    <Button x:Name="DetachButton" Style="{StaticResource GhostButton}" Width="28" Height="24" Click="OnDetachClick"
+                            ToolTip="{Binding DetachTip}" IsEnabled="{Binding CanDetach}">
+                        <t:Icon Data="{StaticResource IconPopOut}" Width="16" Height="16"/>
+                        <Button.Visibility>
+                            <Binding Path="IsAttached"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                        </Button.Visibility>
+                    </Button>
+                    <Button x:Name="PinButton" Style="{StaticResource GhostButton}" Width="28" Height="24" Click="OnPinClick" ToolTip="Return to the workspace">
+                        <t:Icon Data="{StaticResource IconDock}" Width="16" Height="16"/>
+                        <Button.Visibility>
+                            <Binding Path="Detached"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                        </Button.Visibility>
+                    </Button>
+                    <Button x:Name="VaButton" Width="28" Height="24" ToolTip="Volume Analysis toolbar" Click="OnVaClick">
+                        <Button.Visibility>
+                            <Binding Path="IsCandleChart"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
+                        </Button.Visibility>
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding VaToolbar}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <t:Icon Data="{StaticResource IconVolume}" Width="16" Height="16"/>
+                    </Button>
+                    <Button x:Name="ChartSettingsButton" Style="{StaticResource GhostButton}" Width="28" Height="24" ToolTip="Chart settings" Click="OnChartSettingsClick">
+                        <t:Icon Data="{StaticResource IconGear}" Width="16" Height="16"/>
+                    </Button>
+                    <Button x:Name="CloseChartButton" Style="{StaticResource GhostButton}" Width="28" Height="24" ToolTip="Close chart" Click="OnCloseChartClick">
+                        <Button.Visibility><Binding Path="CanClose"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></Button.Visibility>
+                        <t:Icon Data="{StaticResource IconClose}" Width="16" Height="16"/>
+                    </Button>
+                    <Button x:Name="MaximizeButton" Style="{StaticResource GhostButton}" Width="28" Height="24" ToolTip="Maximize / restore" Click="OnMaximizeClick">
+                        <t:Icon Data="{StaticResource IconExpand}" Width="16" Height="16"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+            <Border Grid.Row="1" Background="{StaticResource LineBrush}"/>
+            <Border Grid.Row="2" Background="{StaticResource InsetBrush}" ClipToBounds="True">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="CornerRadius" Value="0,0,13,13"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding VaToolbar}" Value="True">
+                                <Setter Property="CornerRadius" Value="0"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ContentControl x:Name="DrawBarHost" Grid.Column="0"/>
+                    <v:CandleChart x:Name="Chart" Grid.Column="1"/>
+                    <Canvas x:Name="ObjLayer" Grid.Column="1" ClipToBounds="True"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,82,30">
+                        <Button x:Name="ScrollToLastButton" Width="28" Height="24" Style="{StaticResource GhostButton}" Click="OnToScrollLastClick" ToolTip="Scroll to the last bar (End)">
+                            <t:Icon Data="{StaticResource IconToLastBar}" Width="16" Height="16"/>
+                        </Button>
+                        <Button x:Name="ClusterViewButton" Width="28" Height="24" Click="OnClusterViewClick" ToolTip="{Binding ClusterViewTip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FootprintEnabled}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding ClusterViewActive}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <t:Icon Data="{StaticResource IconClusterView}" Width="16" Height="16"/>
+                        </Button>
+                    </StackPanel>
+                    <ContentControl x:Name="TsHost" Grid.Column="2"/>
+                    <ContentControl x:Name="TpoHost" Grid.Column="0" Grid.ColumnSpan="3"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" Width="300">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowStatus}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource MutedBrush}" FontSize="13"
+                                   HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                        <ProgressBar Style="{StaticResource ThinProgress}" Value="{Binding Progress, Mode=OneWay}" Margin="0,12,0,0">
+                            <ProgressBar.Visibility>
+                                <Binding Path="HasProgress">
+                                    <Binding.Converter>
+                                        <BooleanToVisibilityConverter/>
+                                    </Binding.Converter>
+                                </Binding>
+                            </ProgressBar.Visibility>
+                        </ProgressBar>
+                        <Button x:Name="GetDataButton" Content="Get data…" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center" MinWidth="110"
+                                Margin="0,14,0,0" Click="OnGetDataClick" ToolTip="Free Dukascopy data (CFD / FX / spot) or your own tick file">
+                            <Button.Visibility>
+                                <Binding Path="NoData">
+                                    <Binding.Converter>
+                                        <BooleanToVisibilityConverter/>
+                                    </Binding.Converter>
+                                </Binding>
+                            </Button.Visibility>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <v:VaToolbarView x:Name="VaBar" Grid.Row="3">
+                <v:VaToolbarView.Style>
+                    <Style TargetType="v:VaToolbarView">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding VaToolbar}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </v:VaToolbarView.Style>
+            </v:VaToolbarView>
+        </Grid>
+    </Border>
+</UserControl>
