@@ -29,6 +29,7 @@ public class FootprintSettingsTests
             var st = new ChartLayoutState { Layout = "2h", Charts = [ChartSpec.Of("NQ", "1m", "ETH", 0), ChartSpec.Of("ES", "5m", "ETH", 1)] };
             st.Charts[0].Footprint = new FootprintSettings { Enabled = true, CustomStep = 4, Imb2On = true, Left = FpField.BidAsk, VaPercent = 68 };
             st.Charts[0].VaToolbar = true;
+            st.Charts[1].VaToolbar = false;   // domyślnie pasek jest widoczny — wyłączony musi przetrwać zapis
             var a = new AppSettings { Workspace = st, FootprintDefaults = new FootprintSettings { CustomStep = 2 } };
             store.Save(a);
             var b = store.Load();
@@ -40,7 +41,7 @@ public class FootprintSettingsTests
 
             File.WriteAllText(store.FilePath, "{ \"ChartSymbol\": \"ES\", \"Workspace\": { \"Charts\": [ { \"Symbol\": \"ES\", \"Interval\": \"5m\" } ] } }");   // plik sprzed etapu 4
             var old = store.Load();
-            Assert.Null(old.Workspace!.Charts[0].Footprint); Assert.False(old.Workspace.Charts[0].VaToolbar);
+            Assert.Null(old.Workspace!.Charts[0].Footprint); Assert.True(old.Workspace.Charts[0].VaToolbar);   // brak pola = domyślnie widoczny pasek
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }

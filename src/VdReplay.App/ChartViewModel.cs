@@ -49,7 +49,7 @@ public sealed class ChartViewModel : ObservableBase
     private Views.ChartCardView? _card;
     private FootprintSettings _footprint = new();
     private IndicatorSettings _indicators = new();
-    private bool _vaToolbar;
+    private bool _vaToolbar = true;
     private VaSettings _va = new();
     private FootprintFeed? _feed;
     private Instrument? _feedInst;

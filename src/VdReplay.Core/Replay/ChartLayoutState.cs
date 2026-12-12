@@ -26,7 +26,7 @@ public sealed class ChartSpec
     /// <summary>Podokna Delta / Cumulative delta pod wykresem; null = brak.</summary>
     public IndicatorSettings? Indicators { get; set; }
     /// <summary>Dolny pasek Volume Analysis (CLUSTER, profile, VWAP…) pokazany pod wykresem; to tylko sterowanie — footprint działa także przy zwiniętym pasku.</summary>
-    public bool VaToolbar { get; set; }
+    public bool VaToolbar { get; set; } = true;   // domyślnie widoczny (nowe wykresy i nowi userzy); zapisane wykresy zachowują swój stan
     /// <summary>Pozostałe narzędzia Volume Analysis (profile, VWAP, statystyki…); null = wszystkie wyłączone.</summary>
     public VaSettings? Va { get; set; }
     /// <summary>„Hide all drawings” na lewym pasku tego wykresu (rysunki zostają w sesji, wykres ich nie pokazuje).</summary>
