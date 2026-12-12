@@ -385,13 +385,13 @@ public sealed partial class TpoChartView
         UpdateOverlay();
     }
 
-    /// <summary>Wciśnięcie lewego przycisku: pole = przesuw; skala cen = zmiana kroku (Ctrl albo Fixed ratio: skala/przesuw ceny).</summary>
+    /// <summary>Wciśnięcie lewego przycisku: pole = przesuw; skala cen = skalowanie (kwadraciki rosną/maleją, krok bez zmian); Ctrl na skali = zmiana kroku (bez Fixed ratio).</summary>
     internal void SimDown(Point p, bool ctrl = false)
     {
         _down = true; _moved = false; _press = p; _mouse = p;
         _pressScroll = _scroll; _pressLo = _lo; _pressHi = _hi; _stepStart = _b.Step;
         _drag = !_frOk ? Drag.None
-            : p.X > _pw && p.Y < _ph ? (ctrl || S.FixedRatio ? Drag.ScaleY : Drag.Step)
+            : p.X > _pw && p.Y < _ph ? (ctrl && !S.FixedRatio ? Drag.Step : Drag.ScaleY)
             : p.X <= _pw && p.Y <= _ph && !_btnSplit.Contains(p) && !_btnRay.Contains(p) ? Drag.Pan : Drag.None;
         UpdateOverlay();
     }

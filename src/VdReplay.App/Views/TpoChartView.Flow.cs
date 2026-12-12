@@ -175,7 +175,7 @@ public sealed partial class TpoChartView
     private string _stepMsg = "";
     private DispatcherTimer? _stepTimer;
 
-    /// <summary>Przeciąganie skali cen (bez Fixed ratio, bez Ctrl): krok = <see cref="TpoBuilder.StepDrag"/>(krok startowy, round(Δy/10)); przeliczenie istniejących profili.</summary>
+    /// <summary>Przeciąganie skali cen z Ctrl (bez Fixed ratio): krok = <see cref="TpoBuilder.StepDrag"/>(krok startowy, round(Δy/10)); przeliczenie istniejących profili.</summary>
     private void StepDragMove(Point p)
     {
         var ticks = (int)Math.Round((p.Y - _press.Y) / 10.0);
