@@ -60,7 +60,7 @@ Your data, sessions and settings are stored in `%APPDATA%\VdReplay`. Start with 
 
 | | |
 |---|---|
-| ![Footprint, Delta and CVD](docs/screenshots/02-footprint-delta-cvd.png) | ![Volume profiles](docs/screenshots/03-volume-profiles.png) |
+| ![Footprint](docs/screenshots/02-footprint.png) | ![Volume profiles](docs/screenshots/03-volume-profiles.png) |
 | ![Big trades](docs/screenshots/04-big-trades.png) | ![Time statistics](docs/screenshots/05-time-statistics.png) |
 | ![TPO](docs/screenshots/06-tpo.png) | ![Trading simulator](docs/screenshots/07-trading-sim.png) |
 | ![Indicator settings](docs/screenshots/08-indicator-settings.png) | ![Theme editor](docs/screenshots/09-theme-editor.png) |
