@@ -2,7 +2,7 @@
 
 # VD Replay
 
-**Free, open-source market replay for manual backtesting of futures and CFDs on Windows.**
+**Free market replay for manual backtesting of futures and CFDs on Windows. Source available, non-commercial.**
 Load your tick data, pick a date, press play and trade the market bar by bar (or tick by tick) as if it were live — with order-flow tools, volume profiles, a simulated broker and a trade journal. No account, no subscription, no telemetry.
 
 > Status: stable (December 2026). Built with C# / .NET 10 / WPF. Windows 10 and 11.
@@ -67,7 +67,7 @@ Your data, sessions and settings are stored in `%APPDATA%\VdReplay`. Start with 
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Free for any use, including commercial. Icons: [Tabler Icons](https://tabler.io/icons) (MIT).
+[PolyForm Noncommercial 1.0.0](LICENSE) — free to use, study, modify and share for any **noncommercial** purpose (personal use, learning, research, hobby trading). Selling the app or a modified version, or using it in a commercial product or service, is not allowed. Icons: [Tabler Icons](https://tabler.io/icons) (MIT).
 
 ## Disclaimer
 
