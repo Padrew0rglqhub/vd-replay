@@ -49,7 +49,7 @@ public sealed class FootprintSettingsView : UserControl
         _k.Building = true;
         _k.Reset();
         var quick = _kind == Kind.Quick;
-        _k.Title("Footprint", quick ? "" : "Changes apply at once to this chart.");
+        _k.Title("Footprint", _vm.IsTickChart ? "Volume/tick charts: one footprint per candle (a trade split at the candle limit counts in both candles)." : quick ? "" : "Changes apply at once to this chart.");
         _k.Section("General");
         _k.SwitchRow("Enabled", () => S.Enabled, v => S.Enabled = v);
         if (quick) AddClusterViewButton();

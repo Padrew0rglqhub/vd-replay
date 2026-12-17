@@ -53,6 +53,9 @@ public static class McpMarket
         return lo;
     }
 
+    /// <summary>Świece V/T nie są dostępne przez MCP (etap B) — używaj interwałów czasowych.</summary>
+    public const string TickIntervalMessage = "Volume (V) and tick (T) intervals are not available over MCP yet. Use a time interval such as 1m, 5m or 1h.";
+
     // ───────────────────────── świece ─────────────────────────
     public sealed record Bar(string T, string Local, double O, double H, double L, double C, long V, long? Delta, bool? Forming);
 
@@ -62,6 +65,7 @@ public static class McpMarket
     /// </summary>
     public static List<Bar> Bars(M1Bar[] m1, long nowUs, ChartInterval iv, SessionMode mode, Instrument inst, int count, long? fromSec = null, long? toSec = null, int decimals = 2)
     {
+        if (iv.IsTickBased) throw new McpToolException(TickIntervalMessage);
         count = Math.Clamp(count, 1, MaxBars);
         var cutoff = ClosedCutoffSec(nowUs);
         var end = LowerBound(m1, toSec is { } to ? Math.Min(cutoff, to + (long)iv.Minutes * 60) : cutoff);
@@ -153,6 +157,7 @@ public static class McpMarket
     /// <summary>Kupno/sprzedaż (agresor) na każdej cenie, per świeca interwału (minuty liczone od północy UTC), z ticków ≤ teraz.</summary>
     public static FootprintResult Footprint(IEnumerable<TickDay> days, long fromSec, long toSec, long nowUs, ChartInterval iv, double tickSize)
     {
+        if (iv.IsTickBased) throw new McpToolException(TickIntervalMessage);
         if (iv.IsDays || iv.Minutes > 240) throw new McpToolException("Footprint interval: 1m to 4h.");
         var len = (long)iv.Minutes * 60;
         var map = new SortedDictionary<long, SortedDictionary<long, (long B, long S)>>();

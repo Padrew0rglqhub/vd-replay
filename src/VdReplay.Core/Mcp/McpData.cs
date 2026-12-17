@@ -38,7 +38,7 @@ public static class McpData
     [
         New("vdr_data_format", "How to add market data to VD Replay: the tick file format (parquet per UTC day), the instrument JSON, import rules and the Dukascopy symbol list. full=true returns the whole docs/DATA-FORMAT.md.",
             Schema([("full", "boolean", "Return the full document (default: short summary).")]), McpAccess.Read, (a, ct) => Task.FromResult(Format(a)), []),
-        New("vdr_instrument_add", "Create (or with replace=true change) a user instrument: <data>/instruments/<name>.json. Validated: name 1-16 chars (letters, digits, . _ -), not a built-in one; tick_size and point_value > 0; session HH:mm with a time zone, or all_day. Data files go to <data>/tiki/<name>/.",
+        New("vdr_instrument_add", "Create (or with replace=true change) a user instrument: <data>/instruments/<name>.json. Validated: name 1-16 chars (letters, digits, . _ -), not a built-in one that has archive data; MNQ/NQ/MES/ES/MGC/GC get CME defaults on import; tick_size and point_value > 0; session HH:mm with a time zone, or all_day. Data files go to <data>/tiki/<name>/.",
             Schema([("name", "string", "Instrument name, e.g. XAUUSD."), ("tick_size", "number", "Price step, e.g. 0.01."), ("point_value", "number", "Money per 1.0 price move per contract/lot."),
                 ("currency", "string", "Currency of point_value (default USD)."), ("data_kind", "string", "trades (with aggressor side) or quotes (bid/ask, no side)."),
                 ("rth_open", "string", "Session open HH:mm (default 09:30)."), ("rth_close", "string", "Session close HH:mm (default 16:00)."), ("session_time_zone", "string", "Zone of the session times (default America/New_York)."),

@@ -29,7 +29,7 @@ public sealed class VaToolbarView : UserControl
         new("CUSTOM VWAP", "Click on the chart to anchor a VWAP", null, null, null, "vwap"),
         new("VWAP", "Volume weighted average price of every successive period (#1-#5)", "VWAP", vm => vm.Va.Vwaps.Any(x => x.Enabled), vm => { vm.Va.Vwaps[0].Enabled = true; vm.VaChanged(); }),
         new("TAPE", "Tape panel: click a candle (BAR SELECT) to see its trades", "TAPE", vm => vm.Va.Ts.Enabled, vm => { vm.Va.Ts.Enabled = !vm.Va.Ts.Enabled; vm.VaChanged(); }, null, true),
-        new("BIG TRADES", "Zones where a large volume traded in a short time (#1-#5)", "Big trades", vm => vm.Va.Power.Any(x => x.Enabled), vm => { vm.Va.Power[0].Enabled = true; vm.Va.PowerTable = true; vm.VaChanged(); }),
+        new("BIG TRADES", "Zones where a large volume traded in a short time (#1-#5)", "Big trades", vm => vm.Va.PowerOn, vm => { vm.Va.Power[0].Enabled = true; vm.Va.PowerTable = true; vm.VaChanged(); }),
     ];
 
     private ChartViewModel? _vm;
@@ -141,13 +141,22 @@ public sealed class VaToolbarView : UserControl
 
     private void OnVm(object? s, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ChartViewModel.FootprintEnabled) or nameof(ChartViewModel.Va) or nameof(ChartViewModel.DrawMode)) UpdateState();
+        if (e.PropertyName is nameof(ChartViewModel.FootprintEnabled) or nameof(ChartViewModel.Va) or nameof(ChartViewModel.DrawMode) or nameof(ChartViewModel.IsTickChart)) UpdateState();
     }
+
+    /// <summary>Na wykresie V/T nie działa tylko taśma (T&amp;S, wybór świecy) — reszta narzędzi liczy się ze świec V/T.</summary>
+    private static bool TickOk(Tool t) => t.Name is not "TAPE";
 
     private void UpdateState()
     {
         foreach (var t in Tools)
         {
+            if (_btn[t.Name].Btn is var bt && (t.Group is not null || t.Arm is not null))
+            {
+                var tick = _vm?.IsTickChart == true && !TickOk(t);
+                bt.IsEnabled = !tick; bt.Opacity = tick ? 0.4 : 1;
+                bt.ToolTip = tick ? t.Tip + " (not available on volume/tick charts yet)" : t.Tip;
+            }
             if (t.Arm is not null)
             {
                 // narzędzia rysowania: uzbrojone = przycisk szary, potem wraca

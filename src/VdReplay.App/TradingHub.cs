@@ -88,7 +88,11 @@ public sealed class TradingHub : ObservableBase
     public string ActiveUnderlying => _ws.Active.Instrument.UiName;
     public string ActiveContract => ContractFor(ActiveUnderlying);
     public string ContractFor(string underlying) =>
-        _contract.TryGetValue(underlying, out var c) && Contracts.Get(c).Underlying == underlying ? c : Contracts.DefaultFor(underlying);
+        (_contract.TryGetValue(underlying, out var c) || _contract.TryGetValue(LegacyKey(underlying), out c)) && string.Equals(Contracts.Get(c).Underlying, underlying, StringComparison.OrdinalIgnoreCase) ? c : Contracts.DefaultFor(underlying);
+
+    /// <summary>Klucz sprzed zmiany nazwy NQ → MNQ w ustawieniach (wybór pełnego NQ nie ginie).</summary>
+    private static string LegacyKey(string underlying) =>
+        string.Equals(underlying, Instrument.Nq.UiName, StringComparison.OrdinalIgnoreCase) ? Instrument.LegacyNqName : underlying;
 
     public void SetContract(string underlying, string contract)
     {
@@ -213,6 +217,7 @@ public sealed class TradingHub : ObservableBase
     /// <summary>LONG / SHORT: propozycja na aktywnym wykresie od bieżącej ceny.</summary>
     public void StartProposal(int side)
     {
+        if (Proposal.Active && Proposal.Side == side) { Proposal.Clear(); Message = ""; MessageIsError = false; return; }   // ponowne kliknięcie tego samego = anuluj
         if (Mark(ActiveUnderlying) is not { } p) { Report(new(false, HasSession ? "No price yet - start the replay" : "Open a replay session first")); return; }
         Proposal.Start(Contracts.Get(ActiveContract), side, p);
         Message = "Drag entry, SL and TP on the chart, then TRADE"; MessageIsError = false;

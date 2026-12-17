@@ -16,12 +16,46 @@ public sealed class CandleLocator
 
     public CandleLocator(ChartInterval iv, SessionMode mode, Instrument inst)
     {
+        if (iv.IsTickBased) throw new ArgumentException("Volume/tick intervals have no fixed time span.", nameof(iv));
         _iv = iv; _minutes = iv.Minutes; _days = iv.IsDays; _rth = mode == SessionMode.Rth;
         _openSec = (int)inst.RthOpen.TotalSeconds; _closeSec = (int)inst.RthClose.TotalSeconds;
     }
 
     /// <summary>Początek świecy, do której należy minuta; false = poza sesją RTH (w trybie RTH).</summary>
     public bool TryStart(long time, out long start) => Locate(time, out _, out _, out start);
+
+    /// <summary>
+    /// Koniec świecy, do której należy podany czas (s epoch): koniec kubełka, ale nie później niż koniec dnia handlowego
+    /// (ETH: 17:00 NY, RTH: zamknięcie sesji instrumentu); świeca nD kończy się z ostatnim dniem swojej grupy (weekend pominięty).
+    /// false = poza sesją RTH albo w przerwie po zamknięciu dnia.
+    /// </summary>
+    public bool TryEnd(long time, out long end)
+    {
+        end = 0;
+        var t = time - (((time % 60) + 60) % 60);
+        if (!Locate(t, out _, out var bucket, out var start)) return false;
+        var dayMin = _rth ? (_closeSec - _openSec) / 60 : EthDayMinutes;
+        if (_days)
+        {
+            end = start + dayMin * 60L;
+            if (_iv.Value > 1)
+            {
+                var local = t + _off.At(t);
+                var tdn = TradingDayNumber(FloorDiv(_rth ? local : local + DayStartShift, 86400));
+                var left = (tdn / _iv.Value + 1) * _iv.Value - 1 - tdn;
+                for (var i = 0; i < left; i++) end += (tdn + i) % 5 == 4 ? 3 * 86400L : 86400L;
+            }
+        }
+        else
+        {
+            var dayStart = start - bucket * _minutes * 60L;
+            end = dayStart + Math.Min((bucket + 1) * _minutes, dayMin) * 60L;
+        }
+        return end > time;
+    }
+
+    /// <summary>Długość dnia handlowego ETH w minutach: od 18:00 do 17:00 NY.</summary>
+    internal const int EthDayMinutes = 23 * 60;
 
     /// <summary>Do którego kubełka należy minuta (day, bucket) i jaki jest czas początku świecy; false = poza sesją RTH.</summary>
     internal bool Locate(long time, out long day, out long bucket, out long start)

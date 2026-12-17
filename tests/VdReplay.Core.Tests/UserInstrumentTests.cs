@@ -18,6 +18,7 @@ public sealed class TempData : IDisposable
     public void Dispose()
     {
         Instrument.SetUser([]);
+        Instrument.SetBuiltinWithData(Instrument.Builtin);
         try { Directory.Delete(Dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }
@@ -45,9 +46,9 @@ public class UserInstrumentTests
         Assert.Equal(new TimeSpan(8, 20, 0), g.RthOpen);
         Assert.Equal(1.0, g.TickValue, 9);
         Assert.Equal(Path.GetFullPath(Path.Combine(t.Dir, "tiki", "XAUUSD")), g.TickDir("Z:/ignored"));
-        Assert.Equal(["NQ", "ES", "MGC", "XAUUSD"], Instrument.All.Select(i => i.UiName));
+        Assert.Equal(["MNQ", "ES", "MGC", "XAUUSD"], Instrument.All.Select(i => i.UiName));
         // wbudowane bez zmian
-        Assert.Same(Instrument.Nq, Instrument.ByUiName("NQ"));
+        Assert.Same(Instrument.Nq, Instrument.ByUiName("MNQ"));
         Assert.Equal(Path.Combine("A:/x", "tiki", "MNQ"), Instrument.Nq.TickDir("A:/x"));
     }
 
@@ -87,7 +88,6 @@ public class UserInstrumentTests
     }
 
     [Theory]
-    [InlineData("""{ "name": "NQ", "tickSize": 0.25, "pointValue": 20 }""", "built-in")]
     [InlineData("""{ "name": "bad name!", "tickSize": 0.25, "pointValue": 20 }""", "name")]
     [InlineData("""{ "name": "X1", "tickSize": 0, "pointValue": 20 }""", "tickSize")]
     [InlineData("""{ "name": "X1", "tickSize": 0.1, "pointValue": -1 }""", "pointValue")]
@@ -119,6 +119,40 @@ public class UserInstrumentTests
         Assert.True(File.Exists(Path.Combine(t.Dir, "instruments", "BTCUSD.json")));
         Assert.NotNull(Instrument.Find("BTCUSD"));
         Assert.Equal("quotes", InstrumentCatalog.Read(t.Dir, "BTCUSD")!.DataKind);
+    }
+
+    [Fact]
+    public void Clean_User_Sees_No_Builtins_And_Imports_Mes_With_Preset()
+    {
+        using var t = new TempData();
+        Instrument.SetBuiltinWithData([]);
+        Assert.Empty(Instrument.All);
+        Assert.Empty(Contracts.All);
+        Assert.Null(Instrument.Find("NQ"));                       // alias NQ→MNQ tylko, gdy MNQ jest na liście
+        var mes = InstrumentCatalog.Preset("mes")!;
+        Assert.Equal(("MES", 0.25, 5.0, "09:30", "16:00"), (mes.Name, mes.TickSize, mes.PointValue, mes.RthOpen, mes.RthClose));
+        Assert.Null(InstrumentCatalog.Save(t.Dir, mes));            // nazwa MES już nie jest zastrzeżona
+        Assert.Null(InstrumentCatalog.Save(t.Dir, InstrumentCatalog.Preset("MNQ")!));
+        Assert.Equal(["MES", "MNQ"], Instrument.All.Select(i => i.UiName));
+        Assert.True(Instrument.Find("MNQ")!.IsUser);
+        var c = Contracts.Get("MES");
+        Assert.Equal(("MES", 5.0), (c.Underlying, c.PointValue));
+        Assert.Equal(["MNQ"], Contracts.ForUnderlying("MNQ").Select(x => x.Symbol));   // bez wbudowanego NQ (brak archiwum)
+        Assert.Null(InstrumentCatalog.Preset("XAUUSD"));
+    }
+
+    [Fact]
+    public void Archive_Builtin_Stays_And_Own_Mes_Takes_The_Mes_Symbol()
+    {
+        using var t = new TempData();
+        Instrument.SetBuiltinWithData([Instrument.Es]);
+        Assert.Equal(["ES"], Instrument.All.Select(i => i.UiName));
+        Assert.Equal(["MES", "ES"], Contracts.ForUnderlying("ES").Select(x => x.Symbol));
+        Assert.NotNull(InstrumentCatalog.Save(t.Dir, InstrumentCatalog.Preset("ES")!));   // ES ma dane w archiwum — własny ES by go przykrył
+        Assert.Null(InstrumentCatalog.Save(t.Dir, InstrumentCatalog.Preset("MES")!));
+        Assert.Equal(["ES", "MES"], Instrument.All.Select(i => i.UiName));
+        Assert.Equal(["ES"], Contracts.ForUnderlying("ES").Select(x => x.Symbol));
+        Assert.Equal("MES", Contracts.Get("MES").Underlying);
     }
 
     [Fact]

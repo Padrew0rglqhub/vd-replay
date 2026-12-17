@@ -71,7 +71,7 @@ public sealed class SessionPreset
     public SessionKind Kind { get; set; }
     public double Balance { get; set; } = 50_000;
     public List<string> Tags { get; set; } = [];
-    public string Symbol { get; set; } = "NQ";
+    public string Symbol { get; set; } = "MNQ";
     public StartFrom StartFrom { get; set; } = StartFrom.RthOpen;
     /// <summary>Godzina NY dla „Exact time” (HH:mm).</summary>
     public string ExactTime { get; set; } = "09:30";

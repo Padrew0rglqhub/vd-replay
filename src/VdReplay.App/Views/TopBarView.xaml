@@ -28,6 +28,9 @@
                         ToolTip="Sessions (temporary screen until the dashboard)">
                     <Image Source="/Assets/logo-vd-jasne-320.png" Width="30" Height="21" RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Button>
+                <!-- menu paneli: tylko na wykresach (na dashboardzie ukryte) -->
+                <StackPanel x:Name="MenuGroup" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel.Visibility><Binding Path="IsPanels"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></StackPanel.Visibility>
                 <Border Width="1" Height="16" Background="{StaticResource LineStrongBrush}" Margin="8,0,6,0"/>
                 <Button x:Name="AnalyticsButton" Style="{StaticResource TopTab}" Click="OnCategoryClick" Tag="Analytics">
                     <StackPanel Orientation="Horizontal">
@@ -60,6 +63,7 @@
                         ToolTip="Get data: free Dukascopy data (CFD / FX / spot) or import your own tick file">
                     <TextBlock Text="Get data" FontSize="12.5" VerticalAlignment="Center"/>
                 </Button>
+                </StackPanel>
             </StackPanel>
 
             <!-- środek: wskaźnik ładowania i czerwony komunikat -->
@@ -92,6 +96,9 @@
                     <Border.Visibility><Binding Path="Mcp.StatusVisible" FallbackValue="Collapsed"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></Border.Visibility>
                     <TextBlock Text="{Binding Mcp.StatusText}" FontSize="11.5" Foreground="{StaticResource TextSoftBrush}"/>
                 </Border>
+                <!-- sesja + czas replaya + workspace: tylko na wykresach -->
+                <StackPanel x:Name="SessionGroup" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel.Visibility><Binding Path="IsPanels"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></StackPanel.Visibility>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="Replay session (click the VD logo to switch)">
                     <TextBlock Text="{Binding Replay.SessionTitle}" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                FontSize="12.5" Foreground="{StaticResource TextSoftBrush}"/>
@@ -106,8 +113,12 @@
                         <t:Icon Data="{StaticResource IconChevronDown}" Width="12" Height="12" Margin="4,1,0,0" Foreground="{StaticResource MutedBrush}"/>
                     </StackPanel>
                 </Button>
+                </StackPanel>
                 <TextBlock Text="{Binding ClockText}" VerticalAlignment="Center" FontSize="12.5" Margin="4,0,10,0"
                            Foreground="{StaticResource TextSoftBrush}"/>
+                <Button x:Name="HelpButton" Style="{StaticResource TopTab}" Margin="0,0,4,0" Click="OnHelpClick" ToolTip="Help: guided tour of the app">
+                    <TextBlock Text="Help" FontSize="12.5" VerticalAlignment="Center"/>
+                </Button>
                 <Button x:Name="SettingsButton" Style="{StaticResource GhostButton}" Width="32" Height="28" Margin="0,0,6,0"
                         ToolTip="Settings (all platform settings in one window)" Click="OnSettingsClick">
                     <t:Icon Data="{StaticResource IconGear}" Width="18" Height="18"/>

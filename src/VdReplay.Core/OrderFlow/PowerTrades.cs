@@ -2,20 +2,22 @@ using VdReplay.Core.Data;
 
 namespace VdReplay.Core.OrderFlow;
 
-/// <summary>Strefa Big trades: okno czasu i ceny, w którym przeszedł duży wolumen. BasisRatio = wolumen strefy / średni wolumen okna o tej samej długości z przedziału bazowego tuż przed strefą (0 = brak bazy).</summary>
-public sealed record PowerZone(long StartUs, long EndUs, long Volume, long Buy, long Sell, double PriceLow, double PriceHigh, double BasisRatio, double Vwap = 0)
+/// <summary>Strefa Big trades (<c>Rth</c> = jej pierwsza transakcja była w części RTH dnia, inaczej ETH): okno czasu i ceny, w którym przeszedł duży wolumen. BasisRatio = wolumen strefy / cały wolumen z przedziału bazowego kończącego się na strefie (strefa wchodzi do bazy, więc ≤ 1; 0 = brak bazy).</summary>
+public sealed record PowerZone(long StartUs, long EndUs, long Volume, long Buy, long Sell, double PriceLow, double PriceHigh, double BasisRatio, double Vwap = 0, bool Rth = false)
 {
     /// <summary>Cena znacznika: VWAP transakcji w strefie (INFERRED), a gdy brak — środek zakresu cen.</summary>
     public double MarkerPrice => Vwap > 0 ? Vwap : (PriceLow + PriceHigh) / 2;
-    /// <summary>Stosunek do bazy w procentach (100 = tyle co średni wolumen okna z przedziału bazowego).</summary>
+    /// <summary>Stosunek do bazy w procentach (100 = strefa to cały wolumen przedziału bazowego).</summary>
     public double BasisPercent => BasisRatio * 100;
     public double DeltaPercent => Volume > 0 ? (Buy - Sell) * 100.0 / Volume : 0;
 }
 
 /// <summary>
-/// Wykrywanie Big trades z ticków: przesuwane okno <c>IntervalSec</c>; gdy wolumen (po filtrach strony i rozmiaru transakcji) w oknie ≥ <c>TotalVolume</c>, okno jest „aktywne”;
-/// strefa = to okno (od pierwszej transakcji w oknie do tej, która przekroczyła próg); po wykryciu okno zaczyna się od nowa, więc strefy nie nakładają się i w ciągłym, gęstym handlu
-/// powstaje ciąg stref o wolumenie rzędu progu (a nie jedna wielka strefa na całą sesję). Strefę przycinają filtry: sesja (tylko transakcje z okna), wysokość (w tickach), |delta %| i stosunek do bazy. Tylko ticki z [from, to) — w replayu <c>to</c> = T + 1 µs, więc nic z przyszłości.
+/// Wykrywanie Big trades z ticków. Strefa startuje od pierwszej transakcji (po filtrze rozmiaru), ma stałe okno <c>IntervalSec</c> liczone od tej transakcji i zbiera tylko transakcje
+/// z pasma cen wokół ceny startowej (±połowa Max zone height). Strefa jest oceniana dopiero, gdy nadejdzie transakcja z czasem poza oknem: musi mieć wolumen ≥ <c>TotalVolume</c>,
+/// wysokość ≥ Min zone height (w tickach), |delta %| ≥ Filter by Delta i stosunek do bazy ≥ Filter by Basis ratio. Zaliczona strefa jest zapisana, a nowa startuje od transakcji, która ją zamknęła;
+/// odrzucona jest porzucana, a kolejne transakcje z ostatniego okna startują od nowa jako kandydaci. Dzięki temu w gęstym handlu powstaje jedna strefa na okno (z całym wolumenem okna),
+/// a nie ciąg stref o wolumenie równym progowi. Strona i sesja odcinają transakcje całkowicie. Tylko ticki z [from, to) — w replayu <c>to</c> = T + 1 µs, więc nic z przyszłości.
 /// </summary>
 public static class PowerTrades
 {
@@ -27,6 +29,21 @@ public static class PowerTrades
     }
 
     /// <summary>
+    /// Wykrywanie z podziałem dnia na część ETH (ustawienia <paramref name="sEth"/>) i RTH (<paramref name="sRth"/>): <paramref name="rthParts"/> to okna RTH [From, To) w sekundach, rosnąco (<see cref="VaSessions.Windows"/>);
+    /// wszystko poza nimi jest ETH. Strefa należy do części swojej pierwszej transakcji; na granicy części stan okna zaczyna się od nowa.
+    /// </summary>
+    public static List<PowerZone> Detect(TickDay td, long fromUs, long toUs, PowerTradeSettings sEth, PowerTradeSettings sRth, IReadOnlyList<(long From, long To)> rthParts, double tickSize, Dictionary<(long, int), double>? basisMemo = null)
+    {
+        var sc = new Scan(td, fromUs, null, rthParts);
+        Advance(sc, toUs, sEth, tickSize, basisMemo, sRth);
+        return sc.Zones;
+    }
+
+    /// <summary>Podpis ustawień obu części i wyłączeń części — inny podpis = skan do wyrzucenia.</summary>
+    public static int SigOf(PowerTradeSettings sEth, PowerTradeSettings? sRth = null, bool ethOff = false, bool rthOff = false) =>
+        HashCode.Combine(sEth.Signature(), sRth?.Signature() ?? 0, ethOff, rthOff);
+
+    /// <summary>
     /// Wznawialne przeszukiwanie ticków jednej doby od zadanego początku: strefy znalezione do chwili <c>t</c> nie zależą od tego, jak daleko skanowanie dojdzie później,
     /// więc kolejne wywołania <see cref="Advance"/> z większym <c>toUs</c> (replay: kolejna klatka) dokładają tylko nowe ticki, a przesuwanie widoku nie przelicza niczego.
     /// Wynik jest identyczny z jednorazowym <see cref="Detect"/> od tego samego początku do tego samego końca.
@@ -35,102 +52,132 @@ public static class PowerTrades
     {
         public TickDay Td { get; }
         internal readonly IReadOnlyList<(long From, long To)>? Windows;
-        internal int Next, L; internal long Sum;
-        internal Dictionary<long, long>? PerLevel;
+        /// <summary>Okna RTH [From, To) w sekundach (rosnąco); null = brak podziału na części (cały skan to część ETH). Wszystko poza oknami to część ETH.</summary>
+        public IReadOnlyList<(long From, long To)>? RthParts { get; }
+        /// <summary>Okna sesji instancji (ustawienie Session) dla części RTH; null = bez ograniczenia. Dla części ETH służy <see cref="Windows"/>.</summary>
+        internal IReadOnlyList<(long From, long To)>? WindowsRth;
+        /// <summary>Część wyłączona (jej instancja nie jest włączona albo część nie występuje na wykresie): jej transakcje nie tworzą stref.</summary>
+        public bool EthOff { get; init; }
+        public bool RthOff { get; init; }
+        internal int PartIdx, CurPart = -1;
+        internal IReadOnlyList<(long From, long To)>? CurWindows => CurPart == 1 ? WindowsRth : Windows;
+        internal int Next;
+        /// <summary>Strefa w budowie (kandydat): indeks pierwszej transakcji, czas startu, ostatnia dodana transakcja i sumy.</summary>
+        internal bool Open; internal int ZStart, ZEnd; internal long ZLeftUs, ZRightUs, ZVol, ZBuy, ZSell; internal double ZPv, ZLo, ZHi, ZBandLo, ZBandHi;
         /// <summary>Podpis ustawień, z którymi skan był liczony (inny podpis = skan do wyrzucenia).</summary>
         public int Sig { get; internal set; } = int.MinValue;
         public List<PowerZone> Zones { get; } = [];
         /// <summary>Liczba ticków przeskanowanych tym obiektem (testy, pomiary).</summary>
         public int Scanned { get; internal set; }
 
-        public Scan(TickDay td, long fromUs, IReadOnlyList<(long From, long To)>? sessionWindows = null)
+        public Scan(TickDay td, long fromUs, IReadOnlyList<(long From, long To)>? sessionWindows = null, IReadOnlyList<(long From, long To)>? rthParts = null, IReadOnlyList<(long From, long To)>? sessionWindowsRth = null)
         {
-            Td = td; Windows = sessionWindows;
-            Next = L = LowerBound(td, fromUs);
+            Td = td; Windows = sessionWindows; RthParts = rthParts; WindowsRth = sessionWindowsRth ?? (rthParts is null ? null : sessionWindows);
+            Next = LowerBound(td, fromUs);
         }
     }
 
     /// <summary>Dokłada do <paramref name="sc"/> ticki o czasie &lt; <paramref name="toUs"/>.</summary>
-    public static void Advance(Scan sc, long toUs, PowerTradeSettings s, double tickSize, Dictionary<(long, int), double>? basisMemo = null)
+    public static void Advance(Scan sc, long toUs, PowerTradeSettings s, double tickSize, Dictionary<(long, int), double>? basisMemo = null, PowerTradeSettings? sRth = null)
     {
         var td = sc.Td;
-        sc.Sig = s.Signature();
+        sc.Sig = SigOf(s, sRth, sc.EthOff, sc.RthOff);
         var end = LowerBound(td, toUs);
         if (sc.Next >= end) return;
-        var intervalUs = s.IntervalSec * 1_000_000L;
-        var windows = sc.Windows;
-        bool Pass(int i) => Passes(td, i, s, windows);
-
-        var sum = sc.Sum; var l = sc.L;
-        var perLevel = sc.PerLevel;
-        if (s.SameLevel && perLevel is null) perLevel = sc.PerLevel = [];
-        long Level(int i) => (long)Math.Round(td.Price[i] / tickSize);
-
         var from = sc.Next;
+        var sR = sRth ?? s;
+        var parts = sc.RthParts;
         for (var r = from; r < end; r++)
         {
-            if (Pass(r))
+            var part = parts is null ? 0 : PartOf(sc, parts, td.TimeUs[r]);
+            if (part != sc.CurPart)
             {
-                sum += td.Volume[r];
-                if (perLevel is not null) { var k = Level(r); perLevel[k] = perLevel.GetValueOrDefault(k) + td.Volume[r]; }
+                // granica części: otwarta strefa kończy się tu (oceniana ustawieniami swojej części), nowa część zaczyna od czystego stanu
+                if (sc.Open) { Evaluate(sc, sc.CurPart == 1 ? sR : s, tickSize, basisMemo); sc.Open = false; }
+                sc.CurPart = part;
             }
-            while (td.TimeUs[r] - td.TimeUs[l] > intervalUs)
-            {
-                if (Pass(l))
-                {
-                    sum -= td.Volume[l];
-                    if (perLevel is not null) { var k = Level(l); perLevel[k] -= td.Volume[l]; }
-                }
-                l++;
-            }
-            var active = perLevel is null ? sum >= s.TotalVolume : (Pass(r) && perLevel[Level(r)] >= s.TotalVolume);
-            if (!active) continue;
-            if (Build(td, l, r, s, tickSize, basisMemo, intervalUs, windows) is { } z) sc.Zones.Add(z);
-            sum = 0; perLevel?.Clear(); l = r + 1;     // kolejna strefa wymaga świeżego wolumenu
+            if (part == 1 ? sc.RthOff : sc.EthOff) continue;
+            var ps = part == 1 ? sR : s;
+            if (InScope(td, r, ps, sc.CurWindows)) Feed(sc, r, ps, tickSize, basisMemo);
         }
         sc.Scanned += end - from;
-        sc.Next = end; sc.L = l; sc.Sum = sum;
+        sc.Next = end;
     }
 
-    private static PowerZone? Build(TickDay td, int zs, int ze, PowerTradeSettings s, double tickSize, Dictionary<(long, int), double>? memo, long intervalUs, IReadOnlyList<(long From, long To)>? windows)
+    /// <summary>Część dnia transakcji o czasie <paramref name="us"/>: 1 = RTH (w którymś z okien), 0 = ETH. Wskaźnik okna tylko rośnie (ticki są rosnąco), więc bez alokacji i bez wyszukiwania.</summary>
+    private static int PartOf(Scan sc, IReadOnlyList<(long From, long To)> parts, long us)
     {
-        long vol = 0, buy = 0, sell = 0; double pv = 0; double lo = double.MaxValue, hi = double.MinValue; long first = 0, last = 0; var any = false;
-        for (var i = zs; i <= ze; i++)
-        {
-            if (!Passes(td, i, s, windows)) continue;
-            var v = td.Volume[i];
-            var ag = td.Aggressor[i];
-            if (!any) { first = td.TimeUs[i]; any = true; }
-            last = td.TimeUs[i];
-            vol += v; pv += td.Price[i] * v; if (ag == TickDay.AggrBuy) buy += v; else if (ag == TickDay.AggrSell) sell += v;
-            if (td.Price[i] < lo) lo = td.Price[i]; if (td.Price[i] > hi) hi = td.Price[i];
-        }
-        if (!any) return null;
-        var heightTicks = (int)Math.Round((hi - lo) / tickSize) + 1;
-        if (heightTicks < s.MinZoneTicks || heightTicks > s.MaxZoneTicks) return null;
-        var delta = vol > 0 ? Math.Abs(buy - sell) * 100.0 / vol : 0;
-        if (delta < s.FilterDelta) return null;
+        var sec = us / 1_000_000L; var j = sc.PartIdx;
+        while (j < parts.Count && sec >= parts[j].To) j++;
+        sc.PartIdx = j;
+        return j < parts.Count && sec >= parts[j].From ? 1 : 0;
+    }
 
+    /// <summary>Podaje strefie transakcję <paramref name="i"/> (już po filtrze strony i sesji): ocenia zamykane okno, potem zakłada nową strefę albo dolicza do otwartej.</summary>
+    private static void Feed(Scan sc, int i, PowerTradeSettings s, double tickSize, Dictionary<(long, int), double>? memo)
+    {
+        var td = sc.Td;
+        var intervalUs = s.IntervalSec * 1_000_000L;
+        if (sc.Open && td.TimeUs[i] >= sc.ZLeftUs + intervalUs)
+        {
+            var ok = Evaluate(sc, s, tickSize, memo);
+            var start = sc.ZStart;
+            sc.Open = false;
+            if (!ok)
+            {
+                // odrzucona strefa: kolejne transakcje z ostatniego okna zaczynają od nowa (każda może założyć własną strefę); i też jest w tym zakresie
+                for (var k = start + 1; k <= i; k++)
+                    if (td.TimeUs[k] + intervalUs >= td.TimeUs[i] && InScope(td, k, s, sc.CurWindows)) Feed(sc, k, s, tickSize, memo);
+                return;
+            }
+        }
+        var v = td.Volume[i];
+        if (v < s.MinTrade || v > s.MaxTrade) return;
+        var p = td.Price[i];
+        if (!sc.Open)
+        {
+            var half = tickSize * Math.Ceiling(s.MaxZoneTicks / 2.0);
+            sc.Open = true; sc.ZStart = i; sc.ZLeftUs = td.TimeUs[i];
+            sc.ZVol = sc.ZBuy = sc.ZSell = 0; sc.ZPv = 0; sc.ZLo = double.MaxValue; sc.ZHi = double.MinValue;
+            sc.ZBandHi = p + half; sc.ZBandLo = p - half;
+        }
+        var eps = tickSize * 1e-6;
+        if (p > sc.ZBandHi + eps || p < sc.ZBandLo - eps) return;
+        if (s.SameLevel && sc.ZHi > double.MinValue && Math.Abs(p - sc.ZHi) > eps) return;
+        sc.ZVol += v; sc.ZPv += p * v;
+        if (td.Aggressor[i] == TickDay.AggrBuy) sc.ZBuy += v; else if (td.Aggressor[i] == TickDay.AggrSell) sc.ZSell += v;
+        if (p < sc.ZLo) sc.ZLo = p; if (p > sc.ZHi) sc.ZHi = p;
+        sc.ZRightUs = td.TimeUs[i]; sc.ZEnd = i;
+    }
+
+    /// <summary>Czy otwarta strefa spełnia filtry (wolumen, wysokość, delta, baza); gdy tak, dopisuje ją do <see cref="Scan.Zones"/>.</summary>
+    private static bool Evaluate(Scan sc, PowerTradeSettings s, double tickSize, Dictionary<(long, int), double>? memo)
+    {
+        var td = sc.Td;
+        if (sc.ZVol < s.TotalVolume) return false;
+        if ((sc.ZHi - sc.ZLo) / tickSize + 1e-9 < s.MinZoneTicks) return false;
+        if (Math.Abs(sc.ZBuy - sc.ZSell) * 100.0 / sc.ZVol < s.FilterDelta) return false;
+
+        // baza: wolumen wszystkich transakcji (po filtrze strony i sesji) z przedziału bazowego kończącego się na ostatniej transakcji strefy; strefa liczy się do niego, więc ratio ≤ 100 %
         double ratio;
-        var key = (first, s.Signature());
+        var key = (sc.ZLeftUs, s.Signature());
         if (memo is null || !memo.TryGetValue(key, out ratio))
         {
-            var basisUs = s.BasisSec * 1_000_000L;
-            int b0 = LowerBound(td, first - basisUs), b1 = LowerBound(td, first);
-            long bv = 0; for (var i = b0; i < b1; i++) bv += td.Volume[i];
-            var avgWindow = bv * (double)intervalUs / basisUs;
-            ratio = avgWindow > 0 ? vol / avgWindow : 0;
+            var from = td.TimeUs[sc.ZEnd] - s.BasisSec * 1_000_000L;
+            long bv = 0;
+            for (var k = sc.ZEnd; k >= 0 && td.TimeUs[k] >= from; k--)
+                if (InScope(td, k, s, sc.CurWindows)) bv += td.Volume[k];
+            ratio = bv > 0 ? Math.Round(sc.ZVol * 100.0 / bv, 2) / 100 : 0;
             if (memo is not null) { if (memo.Count > 5000) memo.Clear(); memo[key] = ratio; }
         }
-        if (s.FilterBasis > 0 && ratio * 100 < s.FilterBasis) return null;
-        return new PowerZone(first, last, vol, buy, sell, lo, hi, ratio, vol > 0 ? pv / vol : 0);
+        if (ratio * 100 < s.FilterBasis) return false;
+        sc.Zones.Add(new PowerZone(sc.ZLeftUs, sc.ZRightUs, sc.ZVol, sc.ZBuy, sc.ZSell, sc.ZLo, sc.ZHi, ratio, sc.ZPv / sc.ZVol, sc.CurPart == 1));
+        return true;
     }
 
-    /// <summary>Czy transakcja <paramref name="i"/> liczy się do stref: rozmiar, strona i (gdy zadana) sesja.</summary>
-    private static bool Passes(TickDay td, int i, PowerTradeSettings s, IReadOnlyList<(long From, long To)>? windows)
+    /// <summary>Czy transakcja <paramref name="i"/> w ogóle uczestniczy (strona i, gdy zadana, sesja); filtr rozmiaru dotyczy tylko budowy strefy.</summary>
+    private static bool InScope(TickDay td, int i, PowerTradeSettings s, IReadOnlyList<(long From, long To)>? windows)
     {
-        var v = td.Volume[i];
-        if (v < s.MinTrade || v > s.MaxTrade) return false;
         if (s.Side == PtSide.Buy ? td.Aggressor[i] != TickDay.AggrBuy : s.Side == PtSide.Sell && td.Aggressor[i] != TickDay.AggrSell) return false;
         if (windows is null) return true;
         var sec = td.TimeUs[i] / 1_000_000L;

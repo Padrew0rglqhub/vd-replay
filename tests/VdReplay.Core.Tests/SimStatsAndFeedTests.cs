@@ -110,7 +110,7 @@ public class SimFeedTests
     {
         var b = new SimBroker(Contracts.Get);
         var src = new SimSource(new FakeTicks(new() { ["2026-08-12"] = td }), m1 ?? [], Day0);
-        return (new SimFeed(b, u => u == "NQ" ? src : null), b);
+        return (new SimFeed(b, u => u == "MNQ" ? src : null), b);
     }
 
     [Fact]
@@ -118,13 +118,13 @@ public class SimFeedTests
     {
         var td = Ticks((Day0 + 10 * U, 100), (Day0 + 20 * U, 99), (Day0 + 30 * U, 101), (Day0 + 40 * U, 97));
         var (f, b) = Make(td);
-        f.SyncTo(Day0 + 15 * U, ["NQ"]);
-        Assert.True(b.TryGetMark("NQ", out var p, out _)); Assert.Equal(100, p);
+        f.SyncTo(Day0 + 15 * U, ["MNQ"]);
+        Assert.True(b.TryGetMark("MNQ", out var p, out _)); Assert.Equal(100, p);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 1, sl: 98, tp: 103);
-        f.SyncTo(Day0 + 30 * U, ["NQ"]); // tick 30 s jest zużyty przy T = 30 s
+        f.SyncTo(Day0 + 30 * U, ["MNQ"]); // tick 30 s jest zużyty przy T = 30 s
         Assert.Equal(2, f.LastFedEvents);
         Assert.Single(b.Trades);
-        f.SyncTo(Day0 + 40 * U, ["NQ"]);
+        f.SyncTo(Day0 + 40 * U, ["MNQ"]);
         Assert.Equal((ExitReason.Sl, 97.0, Day0 + 40 * U), (b.History[0].Reason, b.History[0].Exit, b.History[0].ExitUs));
     }
 
@@ -133,8 +133,8 @@ public class SimFeedTests
     {
         var td = Ticks((Day0 + 10 * U, 100), (Day0 + 20 * U, 99), (Day0 + 30 * U, 101));
         var (f, b) = Make(td);
-        f.SyncTo(Day0 + 5 * U, ["NQ"]);
-        f.SyncTo(Day0 + 35 * U, ["NQ"]);
+        f.SyncTo(Day0 + 5 * U, ["MNQ"]);
+        f.SyncTo(Day0 + 35 * U, ["MNQ"]);
         Assert.Equal(0, f.LastFedEvents);
         Assert.True(b.TryGetMark("MNQ", out var p, out _)); Assert.Equal(101, p);
     }
@@ -144,15 +144,15 @@ public class SimFeedTests
     {
         var td = Ticks((Day0 + 10 * U, 100), (Day0 + 20 * U, 104), (Day0 + 30 * U, 99));
         var (f, b) = Make(td);
-        f.SyncTo(Day0 + 10 * U, ["NQ"]);
+        f.SyncTo(Day0 + 10 * U, ["MNQ"]);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 1, tp: 103);
-        f.SyncTo(Day0 + 25 * U, ["NQ"]);
+        f.SyncTo(Day0 + 25 * U, ["MNQ"]);
         Assert.Single(b.History);
-        f.SyncTo(Day0 + 15 * U, ["NQ"]); // cofnięcie replaya
+        f.SyncTo(Day0 + 15 * U, ["MNQ"]); // cofnięcie replaya
         Assert.Empty(b.History);
         Assert.Single(b.Trades);
-        Assert.True(b.TryGetMark("NQ", out var p, out _)); Assert.Equal(100, p);
-        f.SyncTo(Day0 + 10 * U - 1, ["NQ"]); // przed wejściem
+        Assert.True(b.TryGetMark("MNQ", out var p, out _)); Assert.Equal(100, p);
+        f.SyncTo(Day0 + 10 * U - 1, ["MNQ"]); // przed wejściem
         Assert.Empty(b.Trades);
         Assert.Empty(b.Fills);
     }
@@ -167,11 +167,11 @@ public class SimFeedTests
         };
         var b = new SimBroker(Contracts.Get);
         var f = new SimFeed(b, _ => new SimSource(null, m1, long.MaxValue));
-        f.SyncTo(Day0 - 60 * U, ["NQ"]);
+        f.SyncTo(Day0 - 60 * U, ["MNQ"]);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 1, sl: 97, tp: 101);
-        f.SyncTo(Day0 - 1, ["NQ"]); // świeca jeszcze otwarta
+        f.SyncTo(Day0 - 1, ["MNQ"]); // świeca jeszcze otwarta
         Assert.Single(b.Trades);
-        f.SyncTo(Day0, ["NQ"]);     // zamknięta: SL i TP w jednej świecy = SL
+        f.SyncTo(Day0, ["MNQ"]);     // zamknięta: SL i TP w jednej świecy = SL
         Assert.Equal((ExitReason.Sl, 97.0), (b.History[0].Reason, b.History[0].Exit));
     }
 
@@ -183,13 +183,13 @@ public class SimFeedTests
         var b = new SimBroker(Contracts.Get);
         var srcNq = new SimSource(new FakeTicks(new() { ["2026-08-12"] = nq }), [], Day0);
         var srcEs = new SimSource(new FakeTicks(new() { ["2026-08-12"] = es }), [], Day0);
-        var f = new SimFeed(b, u => u == "NQ" ? srcNq : u == "ES" ? srcEs : null);
-        f.SyncTo(Day0 + 10 * U, ["NQ", "ES"]);
+        var f = new SimFeed(b, u => u == "MNQ" ? srcNq : u == "ES" ? srcEs : null);
+        f.SyncTo(Day0 + 10 * U, ["MNQ", "ES"]);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 1, tp: 102);
         b.PlaceOrder("MES", 1, OrderType.Market, 1, tp: 52);
-        f.SyncTo(Day0 + 40 * U, ["NQ", "ES"]);
+        f.SyncTo(Day0 + 40 * U, ["MNQ", "ES"]);
         Assert.Equal(["MES", "MNQ"], b.History.Select(h => h.Symbol));
-        f.SyncTo(Day0 + 25 * U, ["NQ", "ES"]); // cofnięcie między wyjściami: zostaje tylko MES
+        f.SyncTo(Day0 + 25 * U, ["MNQ", "ES"]); // cofnięcie między wyjściami: zostaje tylko MES
         Assert.Equal(["MES"], b.History.Select(h => h.Symbol));
     }
 }
@@ -203,9 +203,9 @@ public class SimStoreTests
         var acc = new SimAccount { StartBalance = 25_000, Commission = 0.62 };
         var b = new SimBroker(acc.Spec, acc.StartBalance);
         var t0 = (new DateTime(2026, 8, 12, 13, 30, 0, DateTimeKind.Utc) - DateTime.UnixEpoch).Ticks / 10;
-        b.SetMark("NQ", 20000, t0);
+        b.SetMark("MNQ", 20000, t0);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 2, sl: 19990, tp: 20020);
-        b.OnTick("NQ", t0 + 90_000_000, 20020);
+        b.OnTick("MNQ", t0 + 90_000_000, 20020);
         SimStore.Save(tmp.Path, acc, b, "id1", "NQ test");
 
         var l = SimStore.Load(tmp.Path)!;

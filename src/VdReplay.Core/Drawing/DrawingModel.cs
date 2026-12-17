@@ -416,6 +416,15 @@ public sealed class DrawingSet
     public void Normalize()
     {
         BySymbol ??= [];
+        // Stare zapisy: rysunki pod „NQ” trafiają do „MNQ” (dopisane, jeśli MNQ już ma własne); własny instrument „NQ” usera zostaje, jak jest.
+        foreach (var k in BySymbol.Keys.ToList())
+        {
+            var ck = Instrument.Canonical(k);
+            if (ck == k) continue;
+            var moved = BySymbol[k] ?? [];
+            BySymbol.Remove(k);
+            if (BySymbol.TryGetValue(ck, out var into)) (into ?? []).AddRange(moved); else BySymbol[ck] = moved;
+        }
         var seen = new HashSet<int>();
         var next = 1;
         foreach (var key in BySymbol.Keys.ToList())

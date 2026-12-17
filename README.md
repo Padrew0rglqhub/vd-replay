@@ -65,6 +65,10 @@ Your data, sessions and settings are stored in `%APPDATA%\VdReplay`. Start with 
 | ![TPO](docs/screenshots/06-tpo.png) | ![Trading simulator](docs/screenshots/07-trading-sim.png) |
 | ![Indicator settings](docs/screenshots/08-indicator-settings.png) | ![Theme editor](docs/screenshots/09-theme-editor.png) |
 
+## Updates
+
+On startup the app makes one background request to the GitHub Releases page of this repository to see whether a newer version exists, and shows a small dismissible banner with a link if so. Nothing else is sent. To turn it off: *Settings → General → Check for updates on startup*. Release history: [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE) — free to use, study, modify and share for any **noncommercial** purpose (personal use, learning, research, hobby trading). Selling the app or a modified version, or using it in a commercial product or service, is not allowed. Icons: [Tabler Icons](https://tabler.io/icons) (MIT).

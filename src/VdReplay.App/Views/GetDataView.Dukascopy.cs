@@ -44,7 +44,7 @@ internal sealed partial class GetDataView
         Loaded += (_, _) => DukaJob.Changed += SyncDuka;
     }
 
-    partial void OnUnloaded() => DukaJob.Changed -= SyncDuka;
+    partial void OnUnloaded() { DukaJob.Changed -= SyncDuka; DemoJob.Changed -= SyncDemo; }
 
     /// <summary>Stan pobierania → przyciski, pasek postępu, tekst (błędy na czerwono).</summary>
     internal void SyncDuka()

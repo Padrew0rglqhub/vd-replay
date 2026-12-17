@@ -43,12 +43,13 @@ public sealed class FootprintFeed : IDisposable
     /// Footprint świec <paramref name="c"/>[first..last] (wynik: element i = świeca first+i; null = brak danych albo dzień jeszcze się liczy — wtedy
     /// <paramref name="pending"/>=true). <paramref name="engine"/> != null: replay — minuty od kursora w górę są odcięte, minuta kursora z ticków ≤ T.
     /// </summary>
-    public FootprintBar?[] Get(Candle[] c, int n, int first, int last, ChartInterval iv, SessionMode mode, int step, ReplayEngine? engine, out bool pending)
+    public FootprintBar?[] Get(Candle[] c, int n, int first, int last, ChartInterval iv, SessionMode mode, int step, ReplayEngine? engine, out bool pending, TickCandleBuilder? vt = null)
     {
         pending = false;
         first = Math.Max(first, 0); last = Math.Min(last, n - 1);
         if (last < first) return [];
         step = Math.Max(1, step);
+        if (iv.IsTickBased) return vt is null || vt.Interval != iv ? [] : GetTick(vt, first, last, step);
         var key = (iv, mode, step);
         if (_key != key || _loc is null) { _cache.Clear(); _key = key; _loc = new CandleLocator(iv, mode, _inst); }
         if (_cache.Count > MaxCached) _cache.Clear();
@@ -134,6 +135,75 @@ public sealed class FootprintFeed : IDisposable
         Flush();
         return res;
     }
+    // ───────────────────────── świece V/T: order flow zbiera TickCandleBuilder ─────────────────────────
+    private readonly Dictionary<FootprintBar, FootprintBar> _vtRebin = [];
+    private int _vtStep = 1;
+
+    private FootprintBar?[] GetTick(TickCandleBuilder vt, int first, int last, int step)
+    {
+        if (step != _vtStep || _vtRebin.Count > MaxCached) { _vtRebin.Clear(); _vtStep = step; }
+        var res = new FootprintBar?[last - first + 1];
+        for (var i = first; i <= last; i++)
+        {
+            var b = vt.BarAt(i);
+            if (b is null || step <= 1) { res[i - first] = b; continue; }
+            if (!_vtRebin.TryGetValue(b, out var r)) _vtRebin[b] = r = b.Rebin(step);
+            res[i - first] = r;
+        }
+        return res;
+    }
+
+    // ───────────────────────── zakres świec V/T (profile) ─────────────────────────
+    private sealed record RangeEntry(long StartUs, int Count, long EndUs, FootprintBar? Bar);
+    private TickCandleBuilder? _rtVt;
+    private readonly Dictionary<(long, int), RangeEntry> _rtExact = [];
+    private readonly Dictionary<long, RangeEntry> _rtLongest = [];
+    private readonly FootprintMerger _rtMerger = new();
+    private (FootprintBar Closed, FootprintBar Live, FootprintBar Result)? _rtLive;
+
+    /// <summary>
+    /// Profil świec V/T o indeksach [<paramref name="i0"/>, <paramref name="i1"/>]: order flow tych świec sklejony w jedną świecę poziomów (suma po cenach; transakcja podzielona na progu liczy się w obu świecach).
+    /// Zamknięta część jest pamiętana i rozszerzana przyrostowo (nowa zamknięta świeca = doklejenie jednej), świeca w budowie dochodzi na końcu bez zapamiętywania. Null = brak order flow w zakresie.
+    /// </summary>
+    public FootprintBar? RangeTick(TickCandleBuilder vt, int i0, int i1)
+    {
+        i0 = Math.Max(0, i0); i1 = Math.Min(i1, vt.Count - 1);
+        if (i1 < i0) return null;
+        if (!ReferenceEquals(_rtVt, vt) || _rtExact.Count > 200) { _rtVt = vt; _rtExact.Clear(); _rtLongest.Clear(); }
+        var closedEnd = Math.Min(i1, vt.ClosedCount - 1);
+        FootprintBar? closed = null;
+        if (closedEnd >= i0)
+        {
+            var open = vt.OpenUs; var startUs = open[i0]; var cnt = closedEnd - i0 + 1;
+            if (_rtExact.TryGetValue((startUs, cnt), out var hit) && hit.EndUs == open[closedEnd]) closed = hit.Bar;
+            else
+            {
+                _rtMerger.Reset();
+                var from = i0;
+                // przedłużenie krótszego, już policzonego zakresu o tym samym początku (świece nie zmieniają się po zamknięciu)
+                if (_rtLongest.TryGetValue(startUs, out var prev) && prev.Count < cnt && prev.Count > 0 && open[i0 + prev.Count - 1] == prev.EndUs)
+                {
+                    if (prev.Bar is not null) _rtMerger.Add(prev.Bar);
+                    from = i0 + prev.Count;
+                }
+                for (var i = from; i <= closedEnd; i++) if (vt.BarAt(i) is { } b) _rtMerger.Add(b);
+                closed = _rtMerger.IsEmpty ? null : _rtMerger.ToBar(startUs / 1_000_000L);
+                var e = new RangeEntry(startUs, cnt, open[closedEnd], closed);
+                _rtExact[(startUs, cnt)] = e;
+                if (!_rtLongest.TryGetValue(startUs, out var lg) || lg.Count < cnt) _rtLongest[startUs] = e;
+            }
+        }
+        if (i1 <= closedEnd) return closed;
+        var live = vt.BarAt(i1);
+        if (live is null) return closed;
+        if (closed is null) return live;
+        if (_rtLive is { } lc && ReferenceEquals(lc.Closed, closed) && ReferenceEquals(lc.Live, live)) return lc.Result;   // bez nowej transakcji ta sama klatka
+        _rtMerger.Reset(); _rtMerger.Add(closed); _rtMerger.Add(live);
+        var res = _rtMerger.ToBar(closed.Time);
+        _rtLive = (closed, live, res);
+        return res;
+    }
+
     // ───────────────────────── zakres czasu (profile, statystyki) ─────────────────────────
     private readonly Dictionary<(long, long), FootprintBar?> _range = [];
     private FootprintAccumulator? _liveR; private TickDay? _liveRTd; private int _liveRStart, _liveRPos; private long _liveRMinute;

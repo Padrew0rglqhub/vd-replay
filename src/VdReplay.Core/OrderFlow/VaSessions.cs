@@ -50,6 +50,28 @@ public static class VaSessions
         return res;
     }
 
+    /// <summary>
+    /// Początek bieżącej sesji dla czasu <paramref name="sec"/> (czas ostatniej świecy): w godzinach RTH instrumentu = otwarcie RTH tego dnia,
+    /// poza nimi = zamknięcie RTH (sesja nocna/ETH, po weekendzie liczona od piątkowego zamknięcia). Strefa NY z DST.
+    /// </summary>
+    public static long CurrentSessionStart(Instrument inst, long sec)
+    {
+        var d = MarketTime.ToNewYork(sec).Date;
+        if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+        {
+            var open = ToSec(MarketTime.NewYork, d + inst.RthOpen);
+            var close = ToSec(MarketTime.NewYork, d + inst.RthClose);
+            if (sec >= open && sec < close) return open;
+            if (sec >= close) return close;
+            d = d.AddDays(-1);
+        }
+        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
+        return ToSec(MarketTime.NewYork, d + inst.RthClose);
+    }
+
+    /// <summary>Czy chwila <paramref name="sec"/> (UTC, sekundy) jest w godzinach RTH instrumentu (te same okna co <see cref="Windows"/>); poza nimi to ETH.</summary>
+    public static bool InRth(Instrument inst, long sec) => Windows(StepSession.Rth, inst, 0, 0, sec, sec + 1).Count > 0;
+
     public static string Hhmm(int minutes) => $"{Math.Clamp(minutes, 0, 1439) / 60:00}:{Math.Clamp(minutes, 0, 1439) % 60:00}";
 
     /// <summary>Parsuje „HH:mm” (też „H:mm”, „HHmm”); false = zły zapis.</summary>

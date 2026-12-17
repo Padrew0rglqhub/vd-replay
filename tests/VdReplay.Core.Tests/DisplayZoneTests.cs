@@ -131,9 +131,9 @@ public class DisplayZoneSwitchTests
             var t0 = (new DateTime(2026, 8, 12, 13, 30, 0, DateTimeKind.Utc) - DateTime.UnixEpoch).Ticks / 10;
             var acc = new SimAccount();
             var b = new SimBroker(acc.Spec, acc.StartBalance);
-            b.SetMark("NQ", 20000, t0);
+            b.SetMark("MNQ", 20000, t0);
             b.PlaceOrder("MNQ", 1, OrderType.Market, 1, sl: 19990, tp: 20030);
-            b.OnTick("NQ", t0 + 60_000_000L, 20030);
+            b.OnTick("MNQ", t0 + 60_000_000L, 20030);
             var dir = Path.Combine(Path.GetTempPath(), "vdr-zone-" + Guid.NewGuid().ToString("N")[..8]);
             SimStore.Save(dir, acc, b, "id", "name");
             using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, SimStore.TradesFile))))
@@ -152,7 +152,7 @@ public class DisplayZoneSwitchTests
             Directory.Delete(dir, true);
 
             // asystent AI: UTC + czas strefy usera z nazwą
-            var text = AssistantContext.Build("NQ", ChartInterval.M1, (1_787_232_000L + 30) * 1_000_000L, [], 10);
+            var text = AssistantContext.Build("MNQ", ChartInterval.M1, (1_787_232_000L + 30) * 1_000_000L, [], 10);
             Assert.Contains("Replay time: 2026-08-20 13:20:30 UTC = 2026-08-20 09:20:30 America/New_York", text);
             // MCP: czas lokalny i strefa
             Assert.Equal("2026-08-20 09:20:00", Mcp.McpMarket.Local(1_787_232_000L));

@@ -165,57 +165,82 @@ public class PowerTradesTests
     }
 
     [Fact]
-    public void Window_Needs_Total_Volume_Inside_The_Interval_And_Zones_Do_Not_Overlap()
+    public void Zone_Has_A_Fixed_Window_From_Its_First_Trade_And_Is_Judged_Only_When_The_Next_Trade_Arrives()
     {
         var s = new PowerTradeSettings();
-        // 4 x 30 w 3 s = 120 >= 100 → strefa; paczka 6 x 10 rozciągnięta na 30 s → za mało w żadnym oknie 5 s
+        // okno 5 s od pierwszej transakcji (100 s): 4 x 30 + 20 = 140 >= 100; zamyka je dopiero transakcja z 200 s; paczka 6 x 10 rozciągnięta na 30 s → za mało w żadnym oknie
         var td = Td((100, 20000.00, 30, B), (101, 20000.25, 30, B), (102, 20000.25, 30, B), (103, 20000.50, 30, B), (104.5, 20000.50, 20, S),
                     (200, 20001, 10, B), (205, 20001, 10, B), (210, 20001, 10, B), (215, 20001, 10, B), (220, 20001, 10, B), (225, 20001, 10, B));
         var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, s, 0.25));
-        Assert.Equal((100_000_000L, 103_000_000L), (z.StartUs, z.EndUs));          // okno od pierwszej transakcji do tej, która przekroczyła próg
-        Assert.Equal((120L, 120L, 0L), (z.Volume, z.Buy, z.Sell));
+        Assert.Equal((100_000_000L, 104_500_000L), (z.StartUs, z.EndUs));          // od pierwszej do ostatniej transakcji w oknie
+        Assert.Equal((140L, 120L, 20L), (z.Volume, z.Buy, z.Sell));
         Assert.Equal((20000.00, 20000.50), (z.PriceLow, z.PriceHigh));
-        Assert.Equal(100.0, z.DeltaPercent, 9);
+        Assert.Equal(100.0 * 100 / 140, z.DeltaPercent, 9);
+        Assert.Empty(PowerTrades.Detect(td, 0, 105_000_000, s, 0.25));              // okno jeszcze nie zamknięte: nic z przyszłości, nic niedokończonego
+    }
 
-        // ciągły, gęsty handel: 60 co sekundę → co dwie transakcje nowa strefa, strefy się nie nakładają (nie ma jednej wielkiej)
+    [Fact]
+    public void Dense_Trading_Gives_One_Zone_Per_Window_With_The_Whole_Window_Volume()
+    {
+        // 60 co sekundę: okno 5 s ma 300, a nie ciąg stref po 120 (próg 100) nachodzących na siebie
         var stream = Td(Enumerable.Range(0, 20).Select(i => ((double)i, 100.0, 60L, B)).ToArray());
-        var zs = PowerTrades.Detect(stream, 0, long.MaxValue, s, 0.25);
-        Assert.Equal(10, zs.Count);
-        Assert.All(zs, x => Assert.Equal(120, x.Volume));
+        var zs = PowerTrades.Detect(stream, 0, long.MaxValue, new PowerTradeSettings(), 0.25);
+        Assert.Equal(3, zs.Count);                                                   // okna 0-4, 5-9, 10-14; ostatnie (15-19) czeka na transakcję z 20 s
+        Assert.All(zs, x => Assert.Equal(300, x.Volume));
         for (var i = 1; i < zs.Count; i++) Assert.True(zs[i].StartUs > zs[i - 1].EndUs);
+    }
+
+    [Fact]
+    public void Rejected_Zone_Restarts_From_Later_Trades_Of_The_Last_Window()
+    {
+        // strefa od 0 s ma 20 < 100 i odpada przy transakcji z 6 s; transakcja z 3 s zakłada nową strefę, która zbiera 3, 6 i 7 s
+        var td = Td((0, 100, 10, B), (3, 100, 10, B), (6, 100, 100, B), (7, 100, 100, B), (9, 100, 1, B));
+        var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings(), 0.25));
+        Assert.Equal((3_000_000L, 7_000_000L, 210L), (z.StartUs, z.EndUs, z.Volume));
     }
 
     [Fact]
     public void Side_Trade_Size_And_Zone_Height_And_Delta_Filters()
     {
-        var td = Td((10, 100, 60, B), (11, 100, 60, S), (12, 100.25, 5, B));
+        var td = Td((10, 100, 60, B), (11, 100, 60, S), (12, 100.25, 5, B), (20, 100, 1, B));
         Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings(), 0.25));
-        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { FilterDelta = 50 }, 0.25));                 // delta ~ 0 → odfiltrowane
-        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { Side = PtSide.Buy, FilterDelta = 0 }, 0.25));  // kupno 65 < 100
-        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { MinTrade = 10, FilterDelta = 0, TotalVolume = 121 }, 0.25));
-                var two = Td((10, 100, 60, B), (11, 100.25, 60, B));                                                                           // 120 łącznie, ale po 60 na poziom
-        Assert.Single(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { FilterDelta = 0 }, 0.25));
-        Assert.Empty(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { MaxZoneTicks = 1 }, 0.25));                  // strefa ma 2 ticki wysokości
-        Assert.Empty(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { MinZoneTicks = 3 }, 0.25));
-        Assert.Empty(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { SameLevel = true, FilterDelta = 0 }, 0.25));  // żaden poziom nie ma 100
+        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { FilterDelta = 50 }, 0.25));                 // delta ~ 4 % → odfiltrowane
+        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { Side = PtSide.Buy }, 0.25));               // kupno 65 < 100
+        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { MinTrade = 10, TotalVolume = 121 }, 0.25)); // transakcje >= 10: 120
+        Assert.Empty(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { MaxTrade = 50, TotalVolume = 60 }, 0.25));  // transakcje <= 50: tylko 5
+        var two = Td((10, 100, 60, B), (11, 100.25, 60, B), (20, 100, 1, B));                                                       // 120 łącznie, wysokość 1 tick
+        Assert.Single(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { MinZoneTicks = 1 }, 0.25));
+        Assert.Empty(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { MinZoneTicks = 2 }, 0.25));                // Min zone height liczy się w tickach rozpiętości, nie w poziomach
+        Assert.Empty(PowerTrades.Detect(two, 0, long.MaxValue, new PowerTradeSettings { SameLevel = true }, 0.25));                // jeden poziom ma tylko 60
+        var same = Td((10, 100, 60, B), (11, 100.25, 60, B), (12, 100, 60, B), (20, 100, 1, B));
+        Assert.Equal(120, Assert.Single(PowerTrades.Detect(same, 0, long.MaxValue, new PowerTradeSettings { SameLevel = true }, 0.25)).Volume);
     }
 
     [Fact]
-    public void Basis_Ratio_Compares_With_Average_Window_Before_The_Zone_And_Never_Reads_Past_To()
+    public void Max_Zone_Height_Limits_The_Price_Band_Around_The_First_Trade_Instead_Of_Rejecting_The_Zone()
     {
-        var s = new PowerTradeSettings { FilterDelta = 0, BasisSec = 100, IntervalSec = 5 };
+        var td = Td((10, 100, 60, B), (11, 100.25, 60, B), (12, 101, 60, B), (20, 100, 1, B));
+        Assert.Equal(180, Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings(), 0.25)).Volume);
+        var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { MaxZoneTicks = 4 }, 0.25));      // pasmo ±2 ticki (0,5)
+        Assert.Equal((120L, 100.25), (z.Volume, z.PriceHigh));
+    }
+
+    [Fact]
+    public void Basis_Ratio_Is_Zone_Volume_Over_All_Volume_In_The_Basis_Interval_Ending_At_The_Zone_And_Never_Reads_Past_To()
+    {
+        var s = new PowerTradeSettings { BasisSec = 100, IntervalSec = 5 };
         var ticks = new List<(double, double, long, byte)>();
-        for (var t = 0; t < 100; t++) ticks.Add((t, 100, 2, B));                         // baza: 200 w 100 s → 10 na okno 5 s
+        for (var t = 0; t < 100; t += 10) ticks.Add((t, 100, 2, B));                      // baza: 10 x 2 = 20
         ticks.Add((100, 100, 120, B));                                                  // strefa 120
+        ticks.Add((106, 100, 1, B));                                                    // zamyka strefę
         ticks.Add((130, 100, 500, B));                                                  // przyszłość
         var td = Td(ticks.ToArray());
-        var z = PowerTrades.Detect(td, 0, 101_000_000, s, 0.25).Last();
-        // strefa obejmuje ticki od 95 s (okno 5 s): 5·2 + 120 = 130; baza = ticki 0..94 s = 190 → średnio 9,5 na okno 5 s
-        Assert.Equal((95_000_000L, 130L), (z.StartUs, z.Volume));
-        Assert.Equal(130 / 9.5, z.BasisRatio, 6);
-        Assert.All(PowerTrades.Detect(td, 0, 101_000_000, s, 0.25), x => Assert.True(x.EndUs < 101_000_000));
-        Assert.Empty(PowerTrades.Detect(td, 0, 101_000_000, new PowerTradeSettings { FilterDelta = 0, BasisSec = 100, FilterBasis = 1400 }, 0.25));           // 13,7 razy średnia = 1368 % < 1400 %
-        Assert.Single(PowerTrades.Detect(td, 0, 101_000_000, new PowerTradeSettings { FilterDelta = 0, BasisSec = 100, FilterBasis = 1300 }, 0.25).TakeLast(1));
+        var z = PowerTrades.Detect(td, 0, 107_000_000, s, 0.25).Last();
+        Assert.Equal((100_000_000L, 120L), (z.StartUs, z.Volume));
+        Assert.Equal(120.0 / 140, z.BasisRatio, 3);                                       // baza wlicza samą strefę: 20 + 120
+        Assert.All(PowerTrades.Detect(td, 0, 107_000_000, s, 0.25), x => Assert.True(x.EndUs < 107_000_000));
+        Assert.Empty(PowerTrades.Detect(td, 0, 107_000_000, new PowerTradeSettings { BasisSec = 100, FilterBasis = 86 }, 0.25));    // 85,71 % < 86 %
+        Assert.Single(PowerTrades.Detect(td, 0, 107_000_000, new PowerTradeSettings { BasisSec = 100, FilterBasis = 85 }, 0.25));
     }
 }
 
@@ -306,8 +331,8 @@ public class PowerTradesStyleTests
     [Fact]
     public void Session_Keeps_Only_Ticks_Inside_The_Windows_And_Basis_Percent_Filter()
     {
-        var td = Td((10, 100, 60, B), (11, 100, 60, B), (50, 100, 60, B), (51, 100, 60, B));
-        var s = new PowerTradeSettings { FilterDelta = 0 };
+        var td = Td((10, 100, 60, B), (11, 100, 60, B), (50, 100, 60, B), (51, 100, 60, B), (60, 100, 1, B));
+        var s = new PowerTradeSettings();
         Assert.Equal(2, PowerTrades.Detect(td, 0, long.MaxValue, s, 0.25).Count);
         var win = new List<(long, long)> { (40, 100) };                                           // sekundy epoki
         var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, s, 0.25, null, win));
@@ -321,8 +346,8 @@ public class PowerTradesStyleTests
     [Fact]
     public void Marker_Price_Is_The_Volume_Weighted_Price_Of_The_Zone()
     {
-        var td = Td((10, 100, 30, B), (11, 101, 90, B));
-        var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings { FilterDelta = 0 }, 0.25));
+        var td = Td((10, 100, 30, B), (11, 101, 90, B), (20, 100, 1, B));
+        var z = Assert.Single(PowerTrades.Detect(td, 0, long.MaxValue, new PowerTradeSettings(), 0.25));
         Assert.Equal((100 * 30 + 101 * 90) / 120.0, z.MarkerPrice, 9);
     }
 
@@ -352,6 +377,7 @@ public class GearNavigationTests
 
     [Theory]
     [InlineData("Big trades #2", "Big trades")]
+    [InlineData("Big trades Presets", "Big trades")]
     [InlineData("VWAP #5", "VWAP")]
     [InlineData("Step profile #1", "Step profile")]
     [InlineData("Left profile", null)]

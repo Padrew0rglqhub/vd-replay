@@ -24,7 +24,7 @@ public class MinotauroTests
     }
 
     [Fact]
-    public void Default_levels_match_quantower()
+    public void Default_levels_match_reference()
     {
         var l = DrawingTools.DefaultMinotauroLevels();
         Assert.Equal([0, 61.8, 78.6, 129, 229, 329, 429], l.Select(x => x.Value));

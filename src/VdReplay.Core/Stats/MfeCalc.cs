@@ -109,7 +109,7 @@ public sealed class ArchiveTicks(string archiveRoot)
     {
         try
         {
-            var inst = Instrument.All.FirstOrDefault(i => i.UiName == symbol);
+            var inst = Instrument.Find(symbol);
             if (inst is null) return null;
             if (!_stores.TryGetValue(symbol, out var s)) _stores[symbol] = s = new TickDayStore(archiveRoot, inst);
             if (!s.Days.Contains(day)) return null;

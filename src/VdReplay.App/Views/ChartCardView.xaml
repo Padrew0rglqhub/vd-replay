@@ -54,17 +54,29 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Button x:Name="AddIntervalButton" Style="{StaticResource GhostButton}" Width="22" Height="20" Margin="2,0,0,0"
-                            ToolTip="Add a custom interval (e.g. 90m, 2h, 2D)" Click="OnAddIntervalClick">
+                            ToolTip="Add a custom interval: minutes, hours, days, volume or tick candles" Click="OnAddIntervalClick">
                         <t:Icon Data="{StaticResource IconPlus}" Width="14" Height="14"/>
                     </Button>
                     <Popup x:Name="AddPopup" PlacementTarget="{Binding ElementName=AddIntervalButton}" Placement="Bottom" VerticalOffset="6"
                            StaysOpen="False" AllowsTransparency="True">
-                        <Border Style="{StaticResource Card}" Width="210" Padding="14,12" Background="{StaticResource ControlBrush}"
+                        <Border Style="{StaticResource Card}" Width="300" Padding="14,12" Background="{StaticResource ControlBrush}"
                                 BorderBrush="{StaticResource LineStrongBrush}">
                             <StackPanel>
                                 <TextBlock Text="Custom interval" FontWeight="SemiBold" FontSize="13"/>
-                                <TextBox x:Name="AddBox" Margin="0,8,0,0" MaxLength="8" KeyDown="OnAddBoxKeyDown"/>
-                                <TextBlock x:Name="AddHint" Text="Minutes (m), hours (h) or days (D): 90m, 2h, 2D. Enter to add." TextWrapping="Wrap"
+                                <!-- rodzaj świec: czas (m / h / D), wolumen, ticki — sufiks dokleja kod -->
+                                <WrapPanel x:Name="AddUnits" Margin="-4,8,0,0">
+                                    <Button Style="{StaticResource ChipButton}" Content="Minutes" Tag="m" Click="OnAddUnitClick"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Hours" Tag="h" Click="OnAddUnitClick"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Days" Tag="D" Click="OnAddUnitClick"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Volume" Tag="V" Click="OnAddUnitClick"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Ticks" Tag="T" Click="OnAddUnitClick"/>
+                                </WrapPanel>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="AddBox" MaxLength="7" KeyDown="OnAddBoxKeyDown" PreviewTextInput="OnAddBoxTextInput"/>
+                                    <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="Add" Height="26" Padding="12,0" Margin="8,0,0,0" Click="OnAddConfirmClick"/>
+                                </Grid>
+                                <TextBlock x:Name="AddHint" TextWrapping="Wrap"
                                            Foreground="{StaticResource MutedBrush}" FontSize="11.5" Margin="0,6,0,0"/>
                                 <TextBlock x:Name="AddError" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,6,0,0"
                                            TextWrapping="Wrap" Visibility="Collapsed"/>
@@ -124,7 +136,7 @@
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding BackgroundText}" FontSize="11" Foreground="{StaticResource MutedBrush}"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" TextTrimming="CharacterEllipsis"/>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
+                <StackPanel x:Name="HeaderButtons" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
                     <Button x:Name="DetachButton" Style="{StaticResource GhostButton}" Width="28" Height="24" Click="OnDetachClick"
                             ToolTip="{Binding DetachTip}" IsEnabled="{Binding CanDetach}">
                         <t:Icon Data="{StaticResource IconPopOut}" Width="16" Height="16"/>
@@ -138,7 +150,7 @@
                             <Binding Path="Detached"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
                         </Button.Visibility>
                     </Button>
-                    <Button x:Name="VaButton" Width="28" Height="24" ToolTip="Volume Analysis toolbar" Click="OnVaClick">
+                    <Button x:Name="VaButton" Width="28" Height="24" ToolTip="{Binding VaButtonTip}" Click="OnVaClick">
                         <Button.Visibility>
                             <Binding Path="IsCandleChart"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding>
                         </Button.Visibility>

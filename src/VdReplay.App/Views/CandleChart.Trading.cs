@@ -246,6 +246,8 @@ public sealed partial class CandleChart
         }
         _trDragPrice = _fr.Lo + (_fr.Ph - Math.Clamp(p.Y, 0, _fr.Ph)) / _fr.Ph * (_fr.Hi - _fr.Lo);
         Cursor = Cursors.SizeNS;
+        // propozycja (Trade panel): przeliczaj na żywo, żeby R:R w panelu i na plakietce szło za myszą (zlecenia/ochrona dalej po puszczeniu)
+        if (_hub is not null && _trDrag.Ids.Count > 0 && _trDrag.Ids[0].StartsWith("p:", StringComparison.Ordinal)) _hub.MoveLevel(_trDrag.Ids, _trDragPrice);
         DrawTrading();
         return true;
     }

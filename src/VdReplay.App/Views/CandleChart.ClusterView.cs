@@ -80,7 +80,7 @@ public sealed partial class CandleChart
     {
         try
         {
-            var bars = _feed!.Get(_c, _n, idx, idx, _iv, _mode, s.CustomStep, _engine, out _);
+            var bars = _feed!.Get(_c, _n, idx, idx, _iv, _mode, s.CustomStep, _engine, out _, Vt);
             if (bars.Length > 0 && bars[0] is { } b)
             {
                 var chars = IsBidAsk(s) ? 2 * Digits(FieldMax(b, FpField.BidAsk)) + 3

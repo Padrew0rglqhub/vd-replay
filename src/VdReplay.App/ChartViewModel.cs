@@ -31,7 +31,7 @@ public sealed class ParamCommand(Action<object?> execute) : ICommand
 public sealed class ChartViewModel : ObservableBase
 {
     private readonly ChartDataService? _svc;
-    private Instrument _inst = Instrument.Nq;
+    private Instrument _inst = Instrument.ByUiName(null);
     private ChartInterval _interval = ChartInterval.M5;
     private SessionMode _mode = SessionMode.Eth;
     private M1Bar[] _m1 = [];
@@ -43,6 +43,9 @@ public sealed class ChartViewModel : ObservableBase
     private double _progress;
     private bool _hasProgress;
     private ReplayEngine? _engine;
+    private ReplayEngine? _vtPreview;      // podgląd świec V/T poza sesją replaya: silnik z kursorem na końcu ticków (tylko do świec; wykres traktuje to jak zwykłą historię)
+    private bool _olderBusy;
+    private long _vtPrevGen;
     private bool _rebuilding;
     private bool _detached, _active;
     private int _slot;
@@ -155,6 +158,13 @@ public sealed class ChartViewModel : ObservableBase
     /// <summary>Panel TPO Chart (zamiast wykresu świec: profile TPO ze świec interwału Build from).</summary>
     public bool IsTpo => _tpo is not null;
     public bool IsCandleChart => _tpo is null;
+    /// <summary>Wykres świec wolumenowych/tickowych (V/T): bez narzędzi opartych na czasie (profile, footprint, TPO, statystyki…) — etap B.</summary>
+    public bool IsTickChart => _interval.IsTickBased;
+    public bool IsTimeChart => !_interval.IsTickBased;
+    public string VaButtonTip => IsTickChart ? "Volume Analysis toolbar (on volume/tick charts everything except the tape)" : "Volume Analysis toolbar";
+    /// <summary>Ile kontraktów/transakcji brakuje do zamknięcia bieżącej świecy V/T (null = wykres czasowy albo brak silnika).</summary>
+    public long? TickRemaining => _engine?.TickCandles is { } t ? t.Remaining : null;
+    public const string TickChartNote = "Volume and tick charts: footprint, profiles, VWAP, TPO, time statistics, delta and Big trades are not available yet.";
     /// <summary>Ustawienia panelu TPO (null dla zwykłego wykresu).</summary>
     public VdReplay.Core.Tpo.TpoSettings? Tpo => _tpo;
     public VdReplay.Core.Tpo.TpoLayout TpoLayout => _tpoLayout ??= new VdReplay.Core.Tpo.TpoLayout();
@@ -206,6 +216,7 @@ public sealed class ChartViewModel : ObservableBase
     }
 
     // ───────────────────────── dolny pasek Volume Analysis ─────────────────────────
+    /// <summary>Pasek Volume Analysis jest pokazany (na wykresie V/T zawsze schowany; zapamiętany wybór wraca po powrocie na wykres czasowy).</summary>
     public bool VaToolbar => _vaToolbar;
     public void SetVaToolbar(bool on)
     {
@@ -301,6 +312,7 @@ public sealed class ChartViewModel : ObservableBase
     public void VaChanged()
     {
         _va.Normalize();
+        CapturePowerPresets();   // zmiana w oknie zapisuje się do aktywnych presetów Big trades (ETH i RTH)
         Raise(nameof(Va));
         FootprintStateChanged?.Invoke();
         Owner?.HistoryTouched(this);
@@ -345,6 +357,83 @@ public sealed class ChartViewModel : ObservableBase
     // ───────────────────────── History globalne ─────────────────────────
     /// <summary>Podpina globalne ustawienia History (wspólne obiekty dla wszystkich wykresów) do narzędzi tego wykresu.</summary>
     internal void BindHistory(HistoryGlobals g) { _hist = g; g.Bind(_footprint, _va, _indicators); }
+
+    // ───────────────────────── presety Big trades ─────────────────────────
+    /// <summary>
+    /// Aktywne presety Big trades tego wykresu, osobno dla części dnia: ETH (poza godzinami RTH instrumentu) i RTH. Oba działają naraz na tym samym wykresie;
+    /// treść części ETH jest w <see cref="VaSettings.Power"/>, części RTH w <see cref="VaSettings.PowerRth"/>, zmiany ustawień wracają do presetu danej części. Null, gdy presety są wyłączone.
+    /// </summary>
+    public PowerPreset? PowerPreset { get; private set; }
+    public PowerPreset? PowerPresetRth { get; private set; }
+    public PowerPreset? PowerPresetOf(bool rth) => rth ? PowerPresetRth : PowerPreset;
+    private string? _powerKey;
+    private bool? _powerEditRth;
+
+    /// <summary>Którą część dnia edytują instancje #1-#5 w okienku: wybrana ręcznie albo (domyślnie) ta, w której jest teraz ostatnia świeca wykresu/replayu.</summary>
+    public bool PowerEditRth
+    {
+        get => _powerEditRth ?? (CandleCount > 0 && VaSessions.InRth(_inst, Candles[CandleCount - 1].Time));
+        set => _powerEditRth = value;
+    }
+
+    /// <summary>Wczytuje presety pasujące do instrumentu (osobno dla ETH i RTH); bez <paramref name="force"/> tylko gdy zmienił się instrument (ręczny wybór trwa do jego zmiany). Tryb wykresu ETH/RTH nie ma wpływu.</summary>
+    internal void AutoPickPowerPreset(bool force = false)
+    {
+        if (!PowerPresetStore.Enabled) return;
+        var key = _inst.UiName;
+        if (!force && key == _powerKey) return;
+        _powerKey = key; _powerEditRth = null;
+        var book = PowerPresetStore.Book;
+        SelectPowerPreset(book.Pick(key, false), false, withTable: true);
+        SelectPowerPreset(book.Pick(key, true), true, withTable: false);
+    }
+
+    /// <summary>Wybór presetu dla części dnia (ręczny albo automatyczny): jego ustawienia trafiają do narzędzi tego wykresu. Znacznik tabeli bierze się z presetu ETH i z każdego wybranego ręcznie.</summary>
+    internal void SelectPowerPreset(PowerPreset p, bool rth, bool withTable = true)
+    {
+        if (rth) PowerPresetRth = p; else PowerPreset = p;
+        p.ApplyTo(_va, rth, withTable);
+        Raise(nameof(PowerPreset));
+        FootprintStateChanged?.Invoke();
+        ViewParamsChanged?.Invoke();
+    }
+
+    /// <summary>Zmiana w oknie ustawień wraca do aktywnych presetów (każda część do swojego); gdy obie części mają ten sam preset, druga część dostaje zmianę od razu.</summary>
+    private void CapturePowerPresets()
+    {
+        if (PowerPreset is not { } pe) return;
+        var pr = PowerPresetRth ?? pe;
+        bool changed;
+        if (ReferenceEquals(pe, pr))
+        {
+            if (pe.CaptureFrom(_va, false)) { changed = true; pe.ApplyTo(_va, true, false); }
+            else if (_va.PowerRth is not null && pe.CaptureFrom(_va, true)) { changed = true; pe.ApplyTo(_va, false, false); }
+            else changed = false;
+        }
+        else changed = pe.CaptureFrom(_va, false) | pr.CaptureFrom(_va, true);
+        if (changed) { PowerPresetStore.Save(); Owner?.PowerPresetsTouched(this); }
+    }
+
+    /// <summary>Preset został zmieniony (treść, nazwa, lista) — zapis, a inne wykresy z tym samym presetem się odświeżają; ten wykres dobiera nowy, gdy jego preset zniknął.</summary>
+    internal void PowerPresetsEdited()
+    {
+        PowerPresetStore.Save();
+        ReloadPowerPreset();
+        Owner?.PowerPresetsTouched(this);
+    }
+
+    /// <summary>Po zmianie presetów gdzie indziej: wczytuje aktywne presety od nowa albo, gdy któryś usunięto, dobiera pasujący dla tej części.</summary>
+    internal void ReloadPowerPreset()
+    {
+        if (!PowerPresetStore.Enabled) return;
+        var book = PowerPresetStore.Book;
+        foreach (var rth in new[] { false, true })
+        {
+            if (PowerPresetOf(rth) is { } p && book.Presets.Contains(p)) p.ApplyTo(_va, rth, withTable: !rth);
+            else SelectPowerPreset(book.Pick(_inst.UiName, rth), rth, withTable: !rth);
+        }
+        FootprintStateChanged?.Invoke();
+    }
 
     /// <summary>Ustawienia History innego wykresu zmieniły się — odśwież ten wykres.</summary>
     internal void HistoryChangedElsewhere() => FootprintStateChanged?.Invoke();
@@ -450,8 +539,8 @@ public sealed class ChartViewModel : ObservableBase
     public ChartInterval Interval => _interval;
     public SessionMode Mode => _mode;
     /// <summary>Świece do pokazania: w replayu — bufor silnika (ważne [0, CandleCount)), poza nim — pełna historia.</summary>
-    public Candle[] Candles => _engine?.Items ?? _candles;
-    public int CandleCount => _engine?.Count ?? _candles.Length;
+    public Candle[] Candles => _engine?.Items ?? _vtPreview?.Items ?? _candles;
+    public int CandleCount => _engine?.Count ?? _vtPreview?.Count ?? _candles.Length;
     public ReplayEngine? Engine => _engine;
     public M1Bar[] M1 => _m1;
     public bool IsRebuilding => _rebuilding;
@@ -488,7 +577,7 @@ public sealed class ChartViewModel : ObservableBase
     {
         foreach (var c in Intervals) c.IsSelected = (ChartInterval)c.Value == _interval;
         foreach (var c in Sessions) c.IsSelected = (SessionMode)c.Value == _mode;
-        Raise(nameof(Title));
+        Raise(nameof(Title)); Raise(nameof(VaToolbar)); Raise(nameof(IsTickChart)); Raise(nameof(IsTimeChart)); Raise(nameof(VaButtonTip));
     }
 
     public async Task SetSymbolAsync(string uiName)
@@ -496,6 +585,7 @@ public sealed class ChartViewModel : ObservableBase
         var inst = Instrument.ByUiName(uiName);
         if (inst == _inst && _m1.Length > 0) return;
         _inst = inst;
+        AutoPickPowerPreset();
         SyncChips();
         ViewParamsChanged?.Invoke();
         await LoadAsync();
@@ -514,6 +604,7 @@ public sealed class ChartViewModel : ObservableBase
     {
         if (m == _mode) return;
         _mode = m;
+        AutoPickPowerPreset();
         SyncChips();
         ViewParamsChanged?.Invoke();
         await ReaggregateAsync();
@@ -551,6 +642,7 @@ public sealed class ChartViewModel : ObservableBase
     internal void SetViewParamsQuiet(ChartInterval iv, SessionMode mode)
     {
         _interval = iv; _mode = mode;
+        AutoPickPowerPreset();
         if (Intervals.All(c => (ChartInterval)c.Value != iv)) Intervals.Add(new ChipItem(iv.Label, iv, isCustom: !iv.IsPreset));
         SyncChips();
     }
@@ -659,6 +751,8 @@ public sealed class ChartViewModel : ObservableBase
             CandlesChanged?.Invoke(true);
             return;
         }
+        if (iv.IsTickBased) { await ShowTickPreviewAsync(g, m1, iv, mode, inst); return; }
+        _vtPreview = null;
         if (m1.Length == 0) { SetCandles([], true); return; }
         StatusText = "";
         HasProgress = false;
@@ -667,10 +761,86 @@ public sealed class ChartViewModel : ObservableBase
         SetCandles(c, true);
     }
 
+    /// <summary>
+    /// Świece V/T poza sesją replaya: z ticków archiwum, jak świece czasowe z M1 — ostatni dzień ticków do końca, starsze dni dochodzą przy przewijaniu w lewo
+    /// (te same dni z pamięci podręcznej co w replayu). Bez ticków instrumentu wykres pokazuje komunikat.
+    /// </summary>
+    private async Task ShowTickPreviewAsync(long g, M1Bar[] m1, ChartInterval iv, SessionMode mode, Instrument inst)
+    {
+        _vtPreview = null;
+        var store = _svc?.TickStore(inst);
+        if (_svc is null || store is null || store.Days.Count == 0 || m1.Length == 0)
+        {
+            SetCandles([], true);
+            StatusText = $"No tick data for {inst.UiName}. Volume and tick candles are built from ticks."; HasProgress = false;
+            return;
+        }
+        StatusText = "Building candles from ticks…"; HasProgress = false;
+        var vgen = ++_vtPrevGen;
+        ReplayEngine? eng = null;
+        try
+        {
+            var cache = _svc.VtCache; var firstTick = _svc.FirstTickMinute(inst);
+            eng = await Task.Run(() =>
+            {
+                var e = new ReplayEngine(inst, m1, store, firstTick, iv, mode, cache);
+                var target = Math.Min(ReplayEngine.UtcDayLastUs(store.Days[^1]), e.EndLimitUs);
+                for (var i = 0; i < 1000; i++)
+                {
+                    var r = e.Seek(target);
+                    if (r.Status != AdvanceStatus.Waiting) break;
+                    store.Load(r.Day!);
+                }
+                return e;
+            });
+        }
+        catch (Exception ex) { CrashLog.Write("V/T preview", ex); SetCandles([], true); StatusText = "Could not read ticks: " + ex.Message; return; }
+        if (g != _aggGen || vgen != _vtPrevGen || _engine is not null) return;
+        _vtPreview = eng; _candles = [];
+        StatusText = ""; HasProgress = false;
+        Raise(nameof(Candles));
+        CandlesChanged?.Invoke(true);
+    }
+
+    /// <summary>Źródło świec V/T do doczytywania historii: silnik replaya albo silnik podglądu.</summary>
+    private ReplayEngine? VtSource => _engine ?? _vtPreview;
+    /// <summary>Builder świec V/T tego wykresu (order flow świec: footprint, delta, CVD); null na wykresie czasowym.</summary>
+    public TickCandleBuilder? TickBuilder => IsTickChart ? VtSource?.TickCandles : null;
+    /// <summary>Ile świec V/T dołożono na początek przy doczytywaniu (wykres przesuwa o różnicę widok, żeby świece nie „skakały”).</summary>
+    public long VtPrepended => VtSource?.VtPrepended ?? 0;
+    /// <summary>Można doczytać starsze świece V/T (jest co doczytać i nic innego nie rusza silnika).</summary>
+    public bool CanLoadOlder => IsTickChart && !_olderBusy && !_rebuilding && VtSource is { VtMayHaveOlder: true } && Owner?.EngineBusy?.Invoke() != true;
+    /// <summary>Koniec doczytywania (z dniem lub bez) — wykres może zapytać ponownie.</summary>
+    public event Action? OlderFinished;
+
+    /// <summary>
+    /// Doczytuje starszy dzień świec V/T (z pamięci podręcznej lub z ticków, poza wątkiem UI) i dokłada go na początek wykresu.
+    /// Dzień bez świec (weekend) jest pomijany — doczytuje do pierwszego dnia ze świecami albo do początku archiwum.
+    /// </summary>
+    internal async void RequestOlder()
+    {
+        if (!CanLoadOlder || VtSource is not { } eng) return;
+        _olderBusy = true;
+        try
+        {
+            for (var guard = 0; guard < 20; guard++)
+            {
+                if (eng.BeginOlder() is not { } req) break;
+                var day = await Task.Run(() => eng.BuildOlder(req));
+                if (VtSource != eng || Owner?.EngineBusy?.Invoke() == true || _rebuilding) break;   // w międzyczasie ruszono silnik: wynik wygasa, wykres zapyta ponownie
+                var n = eng.ApplyOlder(req, day);
+                if (n < 0) break;
+                if (n > 0) { Raise(nameof(Candles)); CandlesChanged?.Invoke(false); break; }
+            }
+        }
+        catch (Exception ex) { CrashLog.Write("Older V/T candles", ex); }
+        finally { _olderBusy = false; OlderFinished?.Invoke(); }
+    }
+
     /// <summary>Podłącza silnik replaya: wykres pokazuje świece silnika (do kursora), pełna historia jest zwalniana.</summary>
     internal void AttachEngine(ReplayEngine engine)
     {
-        _engine = engine;
+        _engine = engine; _vtPreview = null;
         _candles = [];
         StatusText = ""; HasProgress = false;
         Raise(nameof(Candles)); Raise(nameof(Title));
@@ -692,6 +862,9 @@ public sealed class ChartViewModel : ObservableBase
     internal void NotifyFrame() => CandlesChanged?.Invoke(false);
 
     internal void SetStatus(string text) { StatusText = text; HasProgress = false; }
+
+    /// <summary>Zrzuty: uruchamia (asynchroniczne) składanie świec dla bieżącego interwału, np. V/T z ticków.</summary>
+    internal void ReaggregateForSnapshot() => _ = ReaggregateAsync();
 
     /// <summary>Synchroniczne wczytanie (tryb zrzutów): bez wątków i bez dobudowy w tle.</summary>
     public void LoadSync(int? maxDays = null, bool aggregate = true)
@@ -733,6 +906,7 @@ public sealed class ChartViewModel : ObservableBase
     internal void SwapEngine(Instrument inst, M1Bar[] m1, ReplayEngine engine)
     {
         _inst = inst; _m1 = m1; _loadedInst = inst; _engine = engine;
+        AutoPickPowerPreset();
         SyncChips();
         Raise(nameof(Candles));
         CandlesChanged?.Invoke(true);

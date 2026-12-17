@@ -259,7 +259,7 @@ public enum PtDisplay { Area, Circle, Square, Triangle }
 /// <summary>Kolorowanie: Default = kolor kierunku (kupno/sprzedaż), By delta = krycie rośnie z |delta %|, By filtered volume = krycie rośnie z wolumenem strefy.</summary>
 public enum PtColoring { Default, ByDelta, ByFilteredVolume }
 
-/// <summary>Big trades #n: strefy, w których w oknie <see cref="IntervalSec"/> przeszło co najmniej <see cref="TotalVolume"/> wolumenu (definicja odtworzona ze specyfikacji — INFERRED).</summary>
+/// <summary>Big trades #n: strefy, w których w stałym oknie <see cref="IntervalSec"/> od pierwszej transakcji przeszło co najmniej <see cref="TotalVolume"/> wolumenu (patrz <see cref="PowerTrades"/>).</summary>
 public sealed class PowerTradeSettings
 {
     public bool Enabled { get; set; }
@@ -267,7 +267,7 @@ public sealed class PowerTradeSettings
     public int IntervalSec { get; set; } = 5;
     public int BasisSec { get; set; } = 300;
     public PtSide Side { get; set; } = PtSide.All;
-    /// <summary>Filtering volume by same price: liczy się wolumen jednego poziomu ceny w oknie, nie suma wszystkich.</summary>
+    /// <summary>Filtering volume by same price: strefa zbiera tylko transakcje po cenie swojej pierwszej transakcji.</summary>
     public bool SameLevel { get; set; }
     public int MinTrade { get; set; }
     public int MaxTrade { get; set; } = 100_000;
@@ -275,7 +275,7 @@ public sealed class PowerTradeSettings
     public int MaxZoneTicks { get; set; } = 100_000;
     /// <summary>Filter by delta: minimalny |delta %| strefy (0 = bez filtra). Specyfikacja: 50 to wartość z workspace'u, w kodzie brak inicjalizatora — domyślnie więc bez filtra.</summary>
     public int FilterDelta { get; set; }
-    /// <summary>Filter by basis ratio, %: minimalny stosunek wolumenu strefy do średniego wolumenu okna z przedziału bazowego, w procentach (100 = tyle co średnio; 0 = bez filtra).</summary>
+    /// <summary>Filter by basis ratio, %: minimalny udział wolumenu strefy w całym wolumenie przedziału bazowego kończącego się na strefie, w procentach (0 = bez filtra).</summary>
     public int FilterBasis { get; set; }
     /// <summary>Session: tylko transakcje z okna sesji (None = bez ograniczenia). Custom: od/do w minutach od północy czasu polskiego, jak w Step profile.</summary>
     public PtSession Session { get; set; } = PtSession.None;
@@ -312,6 +312,13 @@ public sealed class PowerTradeSettings
     public bool InfoSell { get; set; } = true;
     public bool InfoDelta { get; set; } = true;
     public bool InfoBasis { get; set; } = true;
+
+    /// <summary>Kopiuje wszystkie ustawienia z <paramref name="src"/> do tego obiektu (obiekt zostaje ten sam); <see cref="History"/> jest globalne i zostaje.</summary>
+    public void CopyFrom(PowerTradeSettings src)
+    {
+        foreach (var p in typeof(PowerTradeSettings).GetProperties())
+            if (p.CanWrite && p.Name != nameof(History)) p.SetValue(this, p.GetValue(src));
+    }
 
     public void Normalize()
     {
@@ -414,6 +421,24 @@ public sealed class VaSettings
     public TimeStatsSettings TimeStats { get; set; } = new();
     public TimeHistSettings TimeHist { get; set; } = new();
     public PowerTradeSettings[] Power { get; set; } = Enumerable.Range(0, 5).Select(_ => new PowerTradeSettings()).ToArray();
+    /// <summary>
+    /// Ustawienia Big trades dla części RTH dnia; <see cref="Power"/> to wtedy część ETH. null = bez podziału (obie części liczone <see cref="Power"/>, tak jest bez presetów).
+    /// Nie jest zapisywane w układzie — wczytują je presety (patrz <see cref="PowerPreset"/>). History jest wspólne i leży w <see cref="Power"/>.
+    /// </summary>
+    [JsonIgnore] public PowerTradeSettings[]? PowerRth { get; set; }
+
+    /// <summary>Zestaw ustawień Big trades dla części dnia (RTH tylko, gdy jest podział).</summary>
+    public PowerTradeSettings[] PowerFor(bool rth) => rth && PowerRth is not null ? PowerRth : Power;
+
+    /// <summary>Tworzy (jeśli brak) zestaw dla części RTH jako kopię części ETH i zwraca go.</summary>
+    public PowerTradeSettings[] EnsurePowerRth()
+    {
+        if (PowerRth is null) PowerRth = Power.Select(x => { var c = new PowerTradeSettings(); c.CopyFrom(x); c.History = x.History; return c; }).ToArray();
+        return PowerRth;
+    }
+
+    /// <summary>Czy któraś instancja Big trades jest włączona w którejkolwiek części dnia.</summary>
+    [JsonIgnore] public bool PowerOn => Power.Any(x => x.Enabled) || PowerRth?.Any(x => x.Enabled) == true;
     /// <summary>Prawy panel z tabelą stref Big trades (otwiera się razem z pierwszą włączoną instancją; przycisk w okienku go zamyka/otwiera).</summary>
     public bool PowerTable { get; set; }
 
@@ -427,10 +452,10 @@ public sealed class VaSettings
 
     public VaSettings Clone() => JsonSerializer.Deserialize<VaSettings>(JsonSerializer.Serialize(this))!;
 
-    [JsonIgnore] public bool Any => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || Vwaps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || CustomVwaps.Count > 0 || Ts.Enabled || TimeStats.Enabled || TimeHist.Enabled || Power.Any(x => x.Enabled);
+    [JsonIgnore] public bool Any => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || Vwaps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || CustomVwaps.Count > 0 || Ts.Enabled || TimeStats.Enabled || TimeHist.Enabled || PowerOn;
 
     /// <summary>Czy któreś narzędzie potrzebuje poziomów ceny z ticków (jak footprint).</summary>
-    [JsonIgnore] public bool NeedsLevels => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || TimeStats.Enabled || (TimeHist.Enabled && TimeHist.Field != VaField.Volume) || Power.Any(x => x.Enabled);
+    [JsonIgnore] public bool NeedsLevels => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || TimeStats.Enabled || (TimeHist.Enabled && TimeHist.Field != VaField.Volume) || PowerOn;
 
     public void Normalize()
     {
@@ -445,6 +470,11 @@ public sealed class VaSettings
         var pw = Power ?? [];
         Power = Enumerable.Range(0, 5).Select(i => i < pw.Length && pw[i] is not null ? pw[i] : new PowerTradeSettings()).ToArray();
         foreach (var x in Power) x.Normalize();
+        if (PowerRth is not null)
+        {
+            PowerRth = Enumerable.Range(0, 5).Select(i => i < PowerRth.Length && PowerRth[i] is not null ? PowerRth[i] : new PowerTradeSettings()).ToArray();
+            for (var i = 0; i < 5; i++) { PowerRth[i].History = Power[i].History; PowerRth[i].Normalize(); }
+        }
         var vw = Vwaps ?? [];
         Vwaps = Enumerable.Range(0, 5).Select(i => i < vw.Length && vw[i] is not null ? vw[i] : VwapSettings.Default(i)).ToArray();
         foreach (var x in Vwaps) x.Normalize();

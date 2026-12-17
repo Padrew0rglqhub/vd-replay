@@ -34,8 +34,10 @@ public sealed partial class CandleChart
 
     // ───────────────────────── wskaźniki: widoczność na interwale i własne kolory ─────────────────────────
     /// <summary>Wskaźnik nie rysuje się: ukryty okiem albo interwał wykresu poza jego zakładką „Visibility”.</summary>
-    private bool IndOff(string id) => _ind is null || _ind.IsHidden(id) || !_ind.ShowsOn(id, _iv);
-    private bool IndOffByInterval(string id) => _ind is not null && !_ind.ShowsOn(id, _iv);
+    private bool IndOff(string id) => _ind is null || _ind.IsHidden(id) || IndOffByInterval(id);
+    private bool IndOffByInterval(string id) => _ind is not null && (!_ind.ShowsOn(id, _iv) || Tk && TickUnsupported(id));
+    /// <summary>Wskaźniki liczone po przedziałach czasu z księgi zleceń (heatmapa) — na wykresie V/T wyłączone (etap B). Delta i CVD idą z order flow świec.</summary>
+    private static bool TickUnsupported(string id) => id is IndicatorRegistry.Heatmap;
 
     private readonly Dictionary<(string, double), Brush> _indBrush = [];
     private readonly Dictionary<(string, double, double), Pen> _indPen = [];

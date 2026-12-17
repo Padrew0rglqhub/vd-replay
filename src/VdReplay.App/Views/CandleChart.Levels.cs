@@ -55,7 +55,7 @@ public sealed partial class CandleChart
             var y = Floor05(y0);
             // linia od początku bieżącego okresu (pierwsza świeca, która go zawiera) do prawej krawędzi pola wykresu
             int a = 0, b = _n;
-            while (a < b) { var mid = (a + b) >>> 1; if (_c[mid].Time + SpanSec > startSec) b = mid; else a = mid + 1; }
+            while (a < b) { var mid = (a + b) >>> 1; if (_c[mid].Time + (Tk ? 1 : SpanSec) > startSec) b = mid; else a = mid + 1; }
             var x0 = Math.Max(0, Floor05(XCenter(Math.Min(a, _n - 1)) - _barW / 2));
             if (a >= _n || x0 >= pw) continue;
             var brush = OptBrush(s.Color, d.DefaultColorKey);

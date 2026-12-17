@@ -424,8 +424,9 @@ public static class DrawingGeometry
 /// <summary>
 /// Oś czasu wykresu dla rysunków: czas (s UTC) ↔ ułamkowy indeks świecy. Świeca i obejmuje [Time_i, Time_i + span); czas w luce (noc, weekend) leży na początku następnej świecy;
 /// przed pierwszą i za ostatnią świecą indeks jest ekstrapolowany o długość interwału (promienie, cel Price targets w pustym polu po prawej).
+/// <paramref name="perCandle"/> (świece V/T bez stałej długości): świeca i obejmuje [Time_i, Time_i+1) — ułamek liczony do otwarcia następnej, <paramref name="span"/> tylko za ostatnią.
 /// </summary>
-public readonly struct TimeAxis(Candle[] c, int n, long span)
+public readonly struct TimeAxis(Candle[] c, int n, long span, bool perCandle = false)
 {
     public double Index(long t)
     {
@@ -434,6 +435,7 @@ public readonly struct TimeAxis(Candle[] c, int n, long span)
         int lo = 0, hi = n;   // ostatnia świeca o Time <= t
         while (lo < hi) { var m = (lo + hi) >>> 1; if (c[m].Time <= t) lo = m + 1; else hi = m; }
         var i = lo - 1;
+        if (perCandle && i < n - 1) return i + Math.Min((t - c[i].Time) / (double)Math.Max(1, c[i + 1].Time - c[i].Time), 1);
         var f = (t - c[i].Time) / (double)span;
         return i < n - 1 ? i + Math.Min(f, 1) : i + f;
     }
@@ -444,7 +446,7 @@ public readonly struct TimeAxis(Candle[] c, int n, long span)
         if (idx < 0) return c[0].Time + (long)Math.Round(idx * span);
         var i = (int)Math.Floor(idx);
         if (i >= n - 1) return c[n - 1].Time + (long)Math.Round((idx - (n - 1)) * span);
-        return c[i].Time + (long)Math.Round((idx - i) * span);
+        return c[i].Time + (long)Math.Round((idx - i) * (perCandle ? c[i + 1].Time - c[i].Time : span));
     }
 }
 

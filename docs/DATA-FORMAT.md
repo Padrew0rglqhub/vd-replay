@@ -4,6 +4,9 @@ Ten opis jest dla ludzi z własnymi danymi i dla AI, które dodaje dane przez MC
 Apka czyta **ticki** (plik parquet na dobę UTC) i z nich sama buduje świece, footprint, profil, deltę i replay.
 Księga zleceń (heatmapa, L2) ma osobny opis: [DEPTH-FORMAT.md](DEPTH-FORMAT.md).
 
+Chcesz tylko zobaczyć footprint i deltę na prawdziwych danych? **Get data → Load demo data (BTCUSDT, 1 week)** pobiera tydzień transakcji BTC/USDT
+z publicznego archiwum (strona agresora z pola `is_buyer_maker`: `true` = agresor sprzedaje → `S`), 1 kontrakt = 0,001 BTC, rodzaj `trades`.
+
 Najprościej: **Get data → Dukascopy** (darmowe dane CFD/FX/spot) albo **Get data → Import file** (Twój CSV/parquet).
 Ręcznie: pliki jak niżej + JSON instrumentu.
 

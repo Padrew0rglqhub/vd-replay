@@ -18,6 +18,7 @@ public sealed partial class CandleChart
     {
         if (_n == 0) return double.NaN;
         var end = _c[_n - 1].Time + SpanSec;
+        if (Tk && sec >= end) return double.NaN;   // V/T: przyszłość nie ma skali czasu
         return sec < end ? XOfTime(sec) : XCenter(_n - 1) + _barW / 2 + (sec - end) / (double)SpanSec * _barW;
     }
 

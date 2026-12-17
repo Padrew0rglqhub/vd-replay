@@ -35,7 +35,7 @@ public sealed partial class CandleChart
     {
         get
         {
-            if (_va?.TimeStats is not { Enabled: true } t || t.Columns.Count == 0 || _feed is null) return 0;
+            if (_va?.TimeStats is not { Enabled: true } t || t.Columns.Count == 0 || _feed is null || Tk && Vt is null) return 0;
             return Math.Min(t.Visible.Count * StatRowH + 1, Math.Max(0, ActualHeight - TimeAxisH - 130));
         }
     }
@@ -57,15 +57,16 @@ public sealed partial class CandleChart
         // History: komórki tylko dla świec od granicy (starsze kolumny puste)
         first = Math.Max(first, HistIndex(t.History));
         var pend = false; FootprintBar?[] bars = [];
-        if (last >= first) bars = _feed.Get(_c, _n, first, last, _iv, _mode, step, _engine, out pend);
+        if (last >= first) bars = _feed.Get(_c, _n, first, last, _iv, _mode, step, _engine, out pend, Vt);
         if (pend) _vaPending = true;
         CvdBar[]? cvd = null; var cvdFrom = first;
-        if (t.Has(StatCol.CumulativeDelta) && _m1.Length > 0)
+        if (t.Has(StatCol.CumulativeDelta) && (_m1.Length > 0 || Tk && Vt is not null))
         {
-            var key = $"{first}|{last}|{_n}|{_engine?.CursorUs ?? 0}|{_iv}|{_mode}|{_m1.Length}";
+            var key = $"{first}|{last}|{_n}|{_engine?.CursorUs ?? 0}|{_iv}|{_mode}|{_m1.Length}|{Vt?.Count ?? 0}";
             if (key != _statCvdKey)
             {
-                var (_, c) = DeltaSeries.Compute(_c, first, last, _m1, _firstTick, _iv, _mode, _inst, CvdReset.TradingDay, _engine);
+                var (_, c) = Vt is { } vtc ? DeltaSeries.ComputeTick(_c, first, last, vtc, _inst, CvdReset.TradingDay)
+                                           : DeltaSeries.Compute(_c, first, last, _m1, _firstTick, _iv, _mode, _inst, CvdReset.TradingDay, _engine);
                 _statCvd = new PaneDataCvd(first, c); _statCvdKey = key;
             }
             cvd = _statCvd?.C; cvdFrom = _statCvd?.From ?? first;
@@ -181,7 +182,7 @@ public sealed partial class CandleChart
         FootprintBar?[]? bars = null;
         if (t.Field != VaField.Volume && _feed is not null)
         {
-            bars = _feed.Get(_c, _n, first, last, _iv, _mode, _fps is { Enabled: true } ? _fps.CustomStep : 1, _engine, out var pend);
+            bars = _feed.Get(_c, _n, first, last, _iv, _mode, _fps is { Enabled: true } ? _fps.CustomStep : 1, _engine, out var pend, Vt);
             if (pend) _vaPending = true;
         }
         double V(int i)

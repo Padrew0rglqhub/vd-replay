@@ -24,6 +24,7 @@ public sealed class IntervalVisibility
     {
         'm' => Minutes && iv.Value >= MinutesFrom && iv.Value <= MinutesTo,
         'h' => Hours && iv.Value >= HoursFrom && iv.Value <= HoursTo,
+        'V' or 'T' => true,   // świece wolumenowe/tickowe: wskaźnik zawsze widoczny (zakresy dotyczą interwałów czasowych)
         _ => Days && iv.Value >= DaysFrom && iv.Value <= DaysTo,
     };
 

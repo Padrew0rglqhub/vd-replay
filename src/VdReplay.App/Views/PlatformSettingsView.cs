@@ -313,6 +313,8 @@ internal sealed class PlatformSettingsWindow : Window
 {
     private static PlatformSettingsWindow? _current;
     internal PlatformSettingsView View { get; }
+    /// <summary>Otwarte okno ustawień albo null (przewodnik: krok „Add your data”).</summary>
+    internal static PlatformSettingsWindow? Current => _current is { IsLoaded: true } w ? w : null;
 
     public static void Open(Window? owner, ShellViewModel vm, string? category = null)
     {

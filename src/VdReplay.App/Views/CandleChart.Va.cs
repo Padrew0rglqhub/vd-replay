@@ -40,7 +40,7 @@ public sealed partial class CandleChart
     }
 
     /// <summary>Ostatnie dane wykresu: koniec ostatniej świecy, w replayu najwyżej koniec minuty kursora T (to samo odniesienie co profile Left/Right; stabilne w obrębie minuty).</summary>
-    private long HistRef() => HistoryWindow.Reference(_c[_n - 1].Time + SpanSec, _engine is null ? null : _engine.OpenMinuteSec);
+    private long HistRef() => HistoryWindow.Reference(_c[_n - 1].Time + EdgeSec, _engine is null ? null : _engine.OpenMinuteSec);
 
     /// <summary>Granica historii narzędzia [s UTC] (long.MinValue = All).</summary>
     private long HistBoundary(HistorySpan h) => h.All ? long.MinValue : h.Boundary(HistRef());
@@ -61,7 +61,7 @@ public sealed partial class CandleChart
         {
             if (_va.Steps.Any(x => x.Enabled)) foreach (var s in _va.Steps.Where(x => x.Enabled)) Add("STEP PROFILE", s.History);
             foreach (var s in _va.Vwaps.Where(x => x.Enabled)) Add("VWAP", s.History);
-            foreach (var s in _va.Power.Where(x => x.Enabled)) Add("BIG TRADES", s.History);
+            foreach (var s in _va.Power.Where((x, k) => x.Enabled || _va.PowerRth?[k].Enabled == true)) Add("BIG TRADES", s.History);
             if (_va.TimeStats is { Enabled: true } ts) Add("TIME STATISTICS", ts.History);
             if (_va.TimeHist is { Enabled: true } th2) Add("TIME HISTOGRAM", th2.History);
         }
@@ -76,7 +76,26 @@ public sealed partial class CandleChart
         }
     }
 
-    private long SpanSec => Math.Max(60, _iv.Minutes * 60L);
+    /// <summary>Szerokość świecy w sekundach: interwał czasowy = jego długość (min. 60 s); V/T = typowy czas trwania świecy (średnia z ostatnich do 50), min. 1 s — do ekstrapolacji za ostatnią świecą.</summary>
+    private long SpanSec => Tk ? TickSpanSec() : Math.Max(60, _iv.Minutes * 60L);
+
+    /// <summary>Koniec świecy w sekundach od jej otwarcia przy mapowaniu czasu na świece: interwał czasowy = jego długość; V/T = 1 s (świeca obejmuje czas do otwarcia następnej, brzeg „do” bierze świece otwarte w tej sekundzie).</summary>
+    private long EdgeSec => Tk ? 1 : SpanSec;
+
+    /// <summary>Order flow świec o czasie otwarcia z [from, to) sklejony w jeden zakres poziomów (profile, własne profile). Świece czasowe: z minut ticków (w replayu do T), V/T: ze świec zbudowanych przez builder. Null = brak danych (<paramref name="pend"/> = dzień jeszcze się liczy).</summary>
+    private FootprintBar? RangeBar(long from, long to, out bool pend)
+    {
+        if (!Tk) return _feed!.Range(from, to, _engine, out pend);
+        pend = false;
+        return Vt is { } vt ? _feed!.RangeTick(vt, LowerIndex(from), LowerIndex(to) - 1) : null;
+    }
+
+    private long TickSpanSec()
+    {
+        if (_n < 2) return 60;
+        var a = Math.Max(0, _n - 50);
+        return Math.Max(1, (_c[_n - 1].Time - _c[a].Time) / Math.Max(1, _n - 1 - a));
+    }
     /// <summary>Najmniejsza wysokość wiersza profilu na ekranie [px]: poziomy łączone tak, żeby słupek miał miejsce na 1 px przerwy.</summary>
     private const double ProfileRowPx = 4;
     private readonly List<(FormattedText T, Point P)> _vaLabels = [];
@@ -114,7 +133,7 @@ public sealed partial class CandleChart
     /// <summary>Step profile: osobny profil dla każdego okresu w widocznym zakresie; histogram rośnie w prawo od początku okresu (40% jego szerokości).</summary>
     private void DrawStepProfile(DrawingContext dc, StepProfileSettings s, double pw, double ph, double lo, double hi, int first, int last)
     {
-        var visFrom = _c[first].Time; var visTo = _c[last].Time + SpanSec;
+        var visFrom = _c[first].Time; var visTo = _c[last].Time + EdgeSec;
         // History: tylko dane od granicy; okres, który ją przecina, liczy się od granicy (pierwszy profil jest wtedy krótszy)
         var bound = HistBoundary(s.History);
         if (visTo <= bound) return;
@@ -146,7 +165,7 @@ public sealed partial class CandleChart
     {
         if (!StepSideGeometry.Visible(s.Side, xl, xr, s.WidthPercent, pw)) return;
         var (baseX, dir, maxW) = StepSideGeometry.Place(s.Side, xl, xr, s.WidthPercent);
-        var bar = _feed!.Range(start, end, _engine, out var pend);
+        var bar = RangeBar(start, end, out var pend);
         if (pend) _vaPending = true;
         if (bar is null) return;
         var pd = VolumeProfile.Build(bar, s.Field, step, s.VaPercent);
@@ -161,7 +180,7 @@ public sealed partial class CandleChart
     {
         _vwapFrame.Clear();
         foreach (var (t, p) in _vaLabels) dc.DrawText(t, p);
-        DrawBarSelection(dc, ph);
+        if (!Tk) DrawBarSelection(dc, ph);   // wybór świecy do taśmy: V/T później
         var tv = Now();
         if (_va is not null) for (var k = 0; k < _va.Vwaps.Length; k++) if (_va.Vwaps[k].Enabled) DrawVwap(dc, k, pw, ph, lo, hi, first, last);
         DrawCustomVwaps(dc, pw, ph, lo, hi, first, last);
@@ -173,15 +192,18 @@ public sealed partial class CandleChart
     private void DrawSideProfile(DrawingContext dc, SideProfileSettings s, bool left, double pw, double ph, double lo, double hi, int first, int last)
     {
         // odniesienie = ostatnie dane wykresu (replay: T), to samo dla Left i Right; widok (przewijanie/zoom) wpływa tylko na „Visible range”
-        var refSec = VaPeriods.Reference(_c[_n - 1].Time + SpanSec, _engine is null ? null : _engine.OpenMinuteSec);
+        var refSec = VaPeriods.Reference(_c[_n - 1].Time + EdgeSec, _engine is null ? null : _engine.OpenMinuteSec);
         const int step = 1;   // wartości profilu z pełnych poziomów: zoom pionowy zmienia tylko łączenie słupków przy rysowaniu (DrawProfile)
         var k = 0;
+        var sessStart = VaSessions.CurrentSessionStart(_inst!, refSec - 1);
         foreach (var period in s.Periods)
         {
-            var (f, t) = VaPeriods.Range(period, refSec, _c[0].Time, _c[first].Time, _c[last].Time + SpanSec);
+            var (f, t) = VaPeriods.Range(period, refSec, _c[0].Time, _c[first].Time, _c[last].Time + EdgeSec, sessStart);
             var colorKey = PeriodBrushKeys[k++ % PeriodBrushKeys.Length];
             if (t <= f) continue;
-            var bar = _feed!.Range(f, t, _engine, out var pend);
+            var pend = false;
+            // V/T: widoczny zakres = dokładnie widoczne świece (kilka świec może otwierać się w tej samej sekundzie)
+            var bar = Tk && period == VaPeriod.VisibleRange ? (Vt is { } vtv ? _feed!.RangeTick(vtv, first, last) : null) : RangeBar(f, t, out pend);
             if (pend) _vaPending = true;
             if (bar is null) continue;
             var pd = VolumeProfile.Build(bar, s.Field, step, s.VaPercent);

@@ -26,6 +26,8 @@ public sealed partial class CandleChart : FrameworkElement
     private Candle[] _c = [];
     private int _n;               // liczba ważnych świec w _c (w replayu bufor jest większy; nic za _n nie istnieje dla wykresu)
     private ChartInterval _iv = ChartInterval.M5;
+    /// <summary>Wykres świec wolumenowych/tickowych: oś = numer świecy, narzędzia po przedziałach czasu są wyłączone (etap B).</summary>
+    private bool Tk => _iv.IsTickBased;
     private SessionMode _mode = SessionMode.Eth;
     private string _symbol = "";
 
@@ -82,13 +84,29 @@ public sealed partial class CandleChart : FrameworkElement
         return c;
     }
 
-    public void SetData(Candle[] candles, int count, ChartInterval iv, SessionMode mode, string symbol, bool resetView)
+    /// <summary>Świece V/T: widok zbliżył się do lewego końca danych — poproś o starszy dzień (wywołuje UI; <see cref="OlderAvailable"/> mówi, czy jest co doczytać).</summary>
+    public event Action? OlderRequested;
+    public Func<bool>? OlderAvailable { get; set; }
+    private bool _olderAsked;
+    private long _prepSeen;
+    internal void OlderFinished() { _olderAsked = false; InvalidateVisual(); }
+
+    /// <param name="prependedTotal">Łączna liczba świec V/T dołożonych na początek przy doczytywaniu historii; przyrost od poprzedniego wywołania przesuwa widok (indeksy rosną), więc świece nie „skaczą”.</param>
+    public void SetData(Candle[] candles, int count, ChartInterval iv, SessionMode mode, string symbol, bool resetView, long prependedTotal = 0)
     {
         var oldN = _n;
+        var prepended = resetView ? 0 : (int)Math.Max(0, prependedTotal - _prepSeen);
+        _prepSeen = prependedTotal;
+        _olderAsked = false;
         _c = candles; _n = Math.Min(count, candles.Length); _iv = iv; _mode = mode; _symbol = symbol;
         if (resetView) { _sepCache.Clear(); _resetPending = true; _auto = true; if (_cvSaved is not null) { _cvSaved = null; _animActive = false; ClusterViewChanged?.Invoke(); } }
         else
         {
+            if (prepended > 0)
+            {
+                _right += prepended; _dragRight += prepended; oldN += prepended;   // te same świece, nowe indeksy
+                _sepCache.Clear(); InvalidateBase();
+            }
             if (_n != oldN && _right >= oldN - 1e-6) _right += _n - oldN;   // widok przy prawej krawędzi „jedzie” za nową świecą (także w tył po cofnięciu replaya)
             ClusterFollow(oldN);
         }
@@ -346,6 +364,11 @@ public sealed partial class CandleChart : FrameworkElement
         var pw = PlotW; var th = PlotH; var ph = PriceH;
         var (first, last) = Visible();
         if (last < first) return;
+        if (Tk && !_olderAsked && _right - PlotW / _barW < Math.Max(40, PlotW / _barW) && OlderAvailable?.Invoke() == true)
+        {
+            _olderAsked = true;   // do końca danych po lewej mniej niż ekran: doczytaj starszy dzień (nie w trakcie rysowania)
+            Dispatcher.BeginInvoke(() => OlderRequested?.Invoke(), System.Windows.Threading.DispatcherPriority.Background);
+        }
         var tR = Now();
         var (lo, hi) = PriceRange(first, last);
         ToolTicks[TP.Range] += Now() - tR;
@@ -401,6 +424,7 @@ public sealed partial class CandleChart : FrameworkElement
         ToolTicks[TP.TimeStats] += System.Diagnostics.Stopwatch.GetTimestamp() - tSt;
         ProfTicks[4] += System.Diagnostics.Stopwatch.GetTimestamp() - tSt;
         DrawVwapMarkers(dc, pw, ph, lo, hi, last);
+        DrawClock(dc, pw, ph);
 
         // ramki osi
         dc.DrawLine(_linePen, new Point(pw + 0.5, 0), new Point(pw + 0.5, th));
@@ -456,7 +480,7 @@ public sealed partial class CandleChart : FrameworkElement
             return !_iv.IsDays && prev is { } bq && bq.Date == cur.Date ? cur.ToString("HH:mm", Inv) : cur.ToString("ddd", Inv);
         if (_iv.IsDays)
             return prev is { } p && p.Year == cur.Year ? cur.ToString("dd.MM", Inv) : cur.ToString("dd.MM.yy", Inv);
-        if (prev is { } q && q.Date == cur.Date) return cur.ToString("HH:mm", Inv);
+        if (prev is { } q && q.Date == cur.Date) return Tk && (cur - q).TotalSeconds < 60 ? cur.ToString("HH:mm:ss", Inv) : cur.ToString("HH:mm", Inv);
         return cur.ToString("dd.MM", Inv);
     }
 
@@ -631,6 +655,60 @@ public sealed partial class CandleChart : FrameworkElement
         var t = Txt(k.Close.ToString("N" + Decimals(hi - lo), Inv).Replace(',', ' '), 11, k.Close >= k.Open ? _onAccent : _text, bold: true);
         dc.DrawRectangle(brush, null, new Rect(pw + 1, y - 9, AxisW - 1, 18));
         dc.DrawText(t, new Point(pw + 8, y - t.Height / 2));
+        if (_opt is { CandleCountdown: true } && CountdownText() is { } cd)
+        {
+            // pod ceną; przy dolnej krawędzi nad nią, żeby nie wejść w oś czasu
+            var cy = y + 9 + 16 > ph ? y - 9 - 16 : y + 9;
+            var ct = Txt(cd, 10, k.Close >= k.Open ? _onAccent : _text);
+            dc.DrawRectangle(brush, null, new Rect(pw + 1, cy, AxisW - 1, 16));
+            dc.DrawText(ct, new Point(pw + 8, cy + (16 - ct.Height) / 2));
+        }
+    }
+
+    private long _ckSec = long.MinValue;
+    private string? _ckText, _ckZone;
+    private bool _ckH24;
+
+    /// <summary>Zegar replayu w rogu wykresu (tło i kolory jak legenda); napis liczony raz na sekundę replayu, zmianę strefy/formatu łapie klucz.</summary>
+    private void DrawClock(DrawingContext dc, double pw, double ph)
+    {
+        if (_opt?.Clock is not { Enabled: true } s || _engine is not { Initialized: true } en) return;
+        var sec = en.CursorUs / 1_000_000;
+        var zone = MarketTime.Display.Id;
+        if (sec != _ckSec || _ckText is null || _ckH24 != s.Hour24 || _ckZone != zone) { _ckSec = sec; _ckH24 = s.Hour24; _ckZone = zone; _ckText = ChartClock.Format(sec, MarketTime.Display, s.Hour24); }
+        var t = Txt(_ckText, s.FontSize, _soft);
+        double w = t.Width + 14, h = t.Height + 6;
+        const double m = 6;
+        // lewy górny róg leży pod legendą (OHLC + wskaźniki), nie na niej
+        var legendBottom = 48.0;
+        foreach (var r in _lgRows) legendBottom = Math.Max(legendBottom, r.Row.Bottom + 4);
+        var x = s.Corner is ClockCorner.TopLeft or ClockCorner.BottomLeft ? m : pw - w - m;
+        var y = s.Corner switch { ClockCorner.TopLeft => legendBottom, ClockCorner.TopRight => m, _ => ph - h - m };
+        if (y < 0 || x < 0 || y + h > ph) return;   // za mały wykres
+        _legendBack ??= Dim(_bg, 0.9);
+        dc.DrawRectangle(_legendBack, null, new Rect(x, y, w, h));
+        dc.DrawText(t, new Point(x + 7, y + 3));
+    }
+
+    private CandleLocator? _cdLoc;
+    private (ChartInterval Iv, SessionMode Mode, Instrument Inst) _cdKey;
+    private long _cdCursorSec = long.MinValue;
+    private string? _cdText;
+
+    /// <summary>Czas do końca bieżącej świecy wg czasu replayu; napis liczony tylko, gdy zmieni się sekunda replayu, interwał, tryb albo instrument.</summary>
+    private string? CountdownText()
+    {
+        if (_engine is not { Initialized: true } en || _inst is null) return null;
+        if (Tk) return en.TickCandles is { } tc ? CandleCountdown.FormatLeft(tc.Remaining) : null;   // V/T: ile brakuje do zamknięcia świecy
+        var sec = en.CursorUs / 1_000_000;
+        var key = (_iv, _mode, _inst);
+        if (_cdLoc is null || _cdKey != key) { _cdLoc = new CandleLocator(_iv, _mode, _inst); _cdKey = key; _cdCursorSec = long.MinValue; }
+        if (sec != _cdCursorSec)
+        {
+            _cdCursorSec = sec;
+            _cdText = CandleCountdown.Remaining(_cdLoc, sec) is { } r ? CandleCountdown.Format(r, _iv) : null;
+        }
+        return _cdText;
     }
 
     private void DrawLegend(DrawingContext dc, int idx)
@@ -788,9 +866,9 @@ public sealed partial class CandleChart : FrameworkElement
         }
         if (_panning && _panPane >= 0 && _panesDrawn[_panPane] is { } ppid)
         {
-            // pion w podoknie: jak na wykresie — dopiero po wyraźnym ruchu (>6 px) albo gdy skala podokna już ręczna
+            // pion w podoknie: tylko gdy skala podokna już ręczna — przewijanie w poziomie (z drżeniem ręki) nie wyłącza autoskali po widocznych świecach
             var pdy = p.Y - _dragStart.Y;
-            if (_paneManual.ContainsKey(ppid) || Math.Abs(pdy) > 6)
+            if (_paneManual.ContainsKey(ppid))
             {
                 var per = (_paneDragHi - _paneDragLo) / Math.Max(1, _paneGeo[_panPane].H);
                 _paneManual[ppid] = (_paneDragLo + pdy * per, _paneDragHi + pdy * per);

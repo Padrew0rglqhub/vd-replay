@@ -82,11 +82,12 @@ public partial class ChartCardView : UserControl
     private void Attach()
     {
         if (_vm is not null) { _vm.TpoChanged -= OnTpoChanged; }
-        if (_vm is not null) { _vm.CandlesChanged -= OnCandles; _vm.FootprintStateChanged -= UpdateFootprint; _vm.ClusterViewRequested -= OnClusterViewRequested; _vm.ScrollToLastRequested -= OnScrollToLast; _vm.OptionsChanged -= OnOptions; _vm.DrawToolChanged -= OnDrawTool; _vm.DrawingsRefresh -= OnDrawingsRefresh; }
+        if (_vm is not null) { _vm.CandlesChanged -= OnCandles; _vm.OlderFinished -= OnOlderFinished; _vm.FootprintStateChanged -= UpdateFootprint; _vm.ClusterViewRequested -= OnClusterViewRequested; _vm.ScrollToLastRequested -= OnScrollToLast; _vm.OptionsChanged -= OnOptions; _vm.DrawToolChanged -= OnDrawTool; _vm.DrawingsRefresh -= OnDrawingsRefresh; }
         if (_hub is not null) { _hub.ShowTradeRequested -= OnShowTrade; _hub = null; }
         _vm = DataContext as ChartViewModel;
         if (_vm is null) { Chart.SetTrading(null); return; }
         _vm.CandlesChanged += OnCandles;
+        _vm.OlderFinished += OnOlderFinished;
         _vm.FootprintStateChanged += UpdateFootprint;
         _vm.ClusterViewRequested += OnClusterViewRequested;
         _vm.ScrollToLastRequested += OnScrollToLast;
@@ -109,6 +110,8 @@ public partial class ChartCardView : UserControl
         {
             Chart.ObjectSettingsRequested += OnObjectSettings; Chart.IndicatorAction += OnIndicatorAction; Chart.ClusterViewChanged += () => { if (_vm is not null) _vm.ClusterViewActive = Chart.ClusterViewActive; };
             Chart.DrawingSelectionChanged += UpdateObjBar; Chart.DrawingSettingsRequested += id => OpenDrawingSettings(null);
+            Chart.OlderRequested += () => _vm?.RequestOlder();
+            Chart.OlderAvailable = () => _vm?.CanLoadOlder == true;
             _wired = true;
         }
         WireChartMenu();   // menu PPM wykresu (e7h)
@@ -158,17 +161,20 @@ public partial class ChartCardView : UserControl
         return card;
     }
 
+    private void OnOlderFinished() => Chart.OlderFinished();
+
     private void OnCandles(bool reset)
     {
         if (_vm is null) return;
         if (_vm.IsTpo) { _tpoView?.SetData(_vm.Candles, _vm.CandleCount, reset); return; }
         if (reset) UpdateFootprint();   // nowy symbol/silnik: źródło footprintu mogło się zmienić
-        Chart.SetData(_vm.Candles, _vm.CandleCount, _vm.Interval, _vm.Mode, _vm.Instrument.UiName, reset);
+        Chart.SetData(_vm.Candles, _vm.CandleCount, _vm.Interval, _vm.Mode, _vm.Instrument.UiName, reset, _vm.VtPrepended);
     }
 
     private void UpdateFootprint()
     {
         if (_vm is null || _vm.IsTpo) return;
+        Chart.VtBuilder = () => _vm?.TickBuilder;
         Chart.SetFootprint(_vm.Feed, _vm.Footprint, _vm.Engine, _vm.Instrument);
         UpdateTape();
         Chart.SetVa(_vm.Va, () => _vm.VaChanged(), _vm.DrawMode, () => _vm.ArmDraw(null));
@@ -270,7 +276,7 @@ public partial class ChartCardView : UserControl
     private void UpdateTape()
     {
         if (_vm is null) return;
-        var ts = _vm.Va.Ts.Enabled; var pt = _vm.Va.PowerTable && _vm.Va.Power.Any(x => x.Enabled);
+        var ts = _vm.Va.Ts.Enabled; var pt = _vm.Va.PowerTable && _vm.Va.PowerOn;
         var key = (ts ? "T" : "") + (pt ? "P" : "");
         if (key == _rightKey) return;
         _rightKey = key;
@@ -324,20 +330,68 @@ public partial class ChartCardView : UserControl
         }
     }
 
+    private string _addUnit = "m";   // rodzaj świec w okienku „+”: m / h / D / V / T
+
     private void OnAddIntervalClick(object sender, RoutedEventArgs e)
     {
         AddBox.Text = "";
         AddError.Visibility = Visibility.Collapsed;
+        SelectAddUnit(_addUnit);
         AddPopup.IsOpen = true;
         Dispatcher.BeginInvoke(() => AddBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
     }
 
+    /// <summary>Zrzut okienka „+” (--tour-shots): otwiera je z rodzajem i liczbą, zwraca zawartość do renderu.</summary>
+    internal FrameworkElement ShowAddForShot(string unit, string number)
+    {
+        OnAddIntervalClick(this, new RoutedEventArgs());
+        SelectAddUnit(unit); AddBox.Text = number;
+        return (FrameworkElement)AddPopup.Child;
+    }
+
+    private void OnAddUnitClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string u }) SelectAddUnit(u);
+        AddBox.Focus();
+    }
+
+    private void SelectAddUnit(string unit)
+    {
+        _addUnit = unit;
+        foreach (var b in AddUnits.Children.OfType<Button>())
+        {
+            var on = b.Tag as string == unit;
+            b.Foreground = (System.Windows.Media.Brush)FindResource(on ? "AccentBrush" : "TextSoftBrush");
+            b.Background = on ? (System.Windows.Media.Brush)FindResource("LineStrongBrush") : System.Windows.Media.Brushes.Transparent;
+        }
+        AddHint.Text = unit switch
+        {
+            "m" => "Number of minutes per candle, e.g. 90.",
+            "h" => "Number of hours per candle, e.g. 2.",
+            "D" => "Number of days per candle, e.g. 2.",
+            "V" => "Contracts traded per candle, e.g. 1000.",
+            _ => "Trades (ticks) per candle, e.g. 500.",
+        } + " Enter or Add.";
+        AddError.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnAddBoxTextInput(object sender, TextCompositionEventArgs e) => e.Handled = !e.Text.All(char.IsDigit);   // tylko liczba — rodzaj z przycisków
+
+    private void OnAddConfirmClick(object sender, RoutedEventArgs e) => AddInterval();
+
     private void OnAddBoxKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { AddPopup.IsOpen = false; e.Handled = true; return; }
-        if (e.Key != Key.Enter || _vm is null) return;
+        if (e.Key != Key.Enter) return;
         e.Handled = true;
-        var err = _vm.AddCustomInterval(AddBox.Text);
+        AddInterval();
+    }
+
+    private void AddInterval()
+    {
+        if (_vm is null) return;
+        var n = AddBox.Text.Trim();
+        var err = n.Length == 0 ? "Type a number." : _vm.AddCustomInterval(n + _addUnit);
         if (err is null) { AddPopup.IsOpen = false; return; }
         AddError.Text = err;
         AddError.Visibility = Visibility.Visible;

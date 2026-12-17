@@ -44,6 +44,12 @@ public sealed class ReplayEngine
     private ChartInterval _iv;
     private SessionMode _mode;
     private CandleBuilder _b;
+    private TickCandleBuilder? _vt;                // świece V/T (null = interwał czasowy); wtedy _b nie jest karmiony
+    private long _vtFedUs = long.MinValue;         // wszystkie ticki o czasie <= tej wartości są już w _vt
+    private readonly TickCandleDayCache _vtCache;
+    private int _vtId;                             // numer budowniczego V/T (zmienia się przy nowym budowniczym — stare żądania doczytania wygasają)
+    private bool _vtNoOlder;                       // koniec ticków w archiwum: nie ma starszych dni
+    private readonly Dictionary<string, TickDay> _vtMemo = [];   // ostatnio wczytane dni ticków historii (sąsiednie dni handlowe dzielą plik UTC)
 
     private bool _init;
     private long _cursor;
@@ -59,14 +65,23 @@ public sealed class ReplayEngine
     /// <summary>Zamknięto minutę zbudowaną z ticków (do testów zgodności z cache i — później — footprintu).</summary>
     public event Action<M1Bar>? MinuteClosed;
 
-    public ReplayEngine(Instrument inst, M1Bar[] m1, ITickDayProvider? provider, long tickStartSec, ChartInterval iv, SessionMode mode)
+    public ReplayEngine(Instrument inst, M1Bar[] m1, ITickDayProvider? provider, long tickStartSec, ChartInterval iv, SessionMode mode, TickCandleDayCache? vtCache = null)
     {
         _inst = inst; _m1 = m1; _provider = provider; _iv = iv; _mode = mode;
+        _vtCache = vtCache ?? new TickCandleDayCache();
         _tickStartUs = provider is null ? long.MaxValue : tickStartSec * 1_000_000L;
         _startUs = m1.Length > 0 ? m1[0].Time * 1_000_000L : 0;
         _endUs = m1.Length > 0 ? m1[^1].Time * 1_000_000L + MinuteUs - 1 : 0;
-        _b = new CandleBuilder(iv, mode, inst);
+        _b = iv.IsTickBased ? new CandleBuilder(ChartInterval.M1, mode, inst, 16) : new CandleBuilder(iv, mode, inst);
+        if (iv.IsTickBased) _vt = new TickCandleBuilder(iv, mode, inst);
     }
+
+    /// <summary>Historia świec V/T zakładana przy budowie/seeku: co najmniej tyle świec sprzed bieżącego dnia (albo tyle dni); resztę doczytuje się przy przewijaniu w lewo.</summary>
+    public const int InitialHistoryCandles = 400, InitialHistoryDays = 8;
+    /// <summary>Ile świec V/T dołożono dotąd na początek wykresu przy doczytywaniu starszych dni (przewijanie w lewo) — wykres przesuwa o tyle widok. Historia założona przy budowie/seeku się nie liczy.</summary>
+    public long VtPrepended { get; private set; }
+    /// <summary>Pamięć podręczna dni V/T tego silnika (statystyki do pomiarów).</summary>
+    public TickCandleDayCache VtCache => _vtCache;
 
     public Instrument Instrument => _inst;
     /// <summary>Źródło ticków (null = sam M1). Silniki tego samego symbolu mogą dzielić jedno źródło.</summary>
@@ -83,8 +98,10 @@ public sealed class ReplayEngine
     public long EndLimitUs => _endUs;
     public bool AtEnd => _init && _cursor >= _endUs;
     public bool IsTickMode => _cursor >= _tickStartUs;
-    public Candle[] Items => _b.Items;
-    public int Count => _b.Count;
+    public Candle[] Items => _vt?.Items ?? _b.Items;
+    public int Count => _vt?.Count ?? _b.Count;
+    /// <summary>Świece V/T (czasy otwarcia/zamknięcia, pozostały wolumen); null przy interwale czasowym.</summary>
+    public TickCandleBuilder? TickCandles => _vt;
     /// <summary>Minuta w budowie (z ticków do T) lub null.</summary>
     public M1Bar? Partial => _hasAcc ? _acc.ToBar() : null;
 
@@ -93,6 +110,14 @@ public sealed class ReplayEngine
     public void Rebuild(ChartInterval iv, SessionMode mode)
     {
         _iv = iv; _mode = mode;
+        if (iv.IsTickBased)
+        {
+            _b = new CandleBuilder(ChartInterval.M1, mode, _inst, 16);
+            _vt = new TickCandleBuilder(iv, mode, _inst); _vtFedUs = long.MinValue; _vtId++; _vtNoOlder = false;
+            if (_init) FeedTicks(_cursor, fresh: true);
+            return;
+        }
+        _vt = null;
         var end = LowerBound(_closedUntil);
         var b = new CandleBuilder(iv, mode, _inst, iv == ChartInterval.M1 ? end : Math.Max(64, end / Math.Max(1, iv.Minutes / 2)));
         for (var i = 0; i < end; i++) b.Add(in _m1[i]);
@@ -102,6 +127,7 @@ public sealed class ReplayEngine
 
     private void Publish()
     {
+        if (_vt is not null) return;      // świece V/T rosną tik po tiku w Consume
         if (_hasAcc) _b.SetPartial(_acc.Minute, _acc.Open, _acc.High, _acc.Low, _acc.Close, _acc.Volume);
         else _b.ClearPartial();
         _b.Materialize();
@@ -172,7 +198,7 @@ public sealed class ReplayEngine
 
         if (_init && target < _cursor)
         {
-            _b.TruncateTo(_m1, LowerBound(tm));      // cofanie: builder ma tylko minuty < tm
+            if (_vt is null) _b.TruncateTo(_m1, LowerBound(tm));      // cofanie: builder ma tylko minuty < tm
             _closedUntil = tm; _lastTickUs = long.MinValue;
         }
         AddCacheBars(tm);
@@ -191,9 +217,113 @@ public sealed class ReplayEngine
             }
             PrefetchAfter(day!);
         }
+        var wasBack = _init && target < _cursor;
         _cursor = target; _init = true;
+        if (_vt is not null) FeedTicks(target, fresh: wasBack || _vtFedUs == long.MinValue);
         Publish();
         return AdvanceResult.Done;
+    }
+
+    /// <summary>
+    /// Doprowadza świece V/T do czasu <paramref name="target"/>: dokłada wszystkie ticki od ostatnio wczytanych (skoki do przodu nie gubią ticków).
+    /// Przy <paramref name="fresh"/> (cofnięcie, zmiana interwału) bieżący dzień handlowy jest budowany od nowa do kursora, a dni zamknięte (starsze)
+    /// zostają w buforze albo są brane z pamięci podręcznej. Wczytuje dni ticków (blokuje) — wołać poza wątkiem UI.
+    /// </summary>
+    private void FeedTicks(long target, bool fresh)
+    {
+        if (_vt is null || _provider is null || target < _tickStartUs) return;
+        var rth = _mode == SessionMode.Rth;
+        var key = VtDay.KeyOf(target, rth);
+        if (!fresh && _vtFedUs != long.MinValue && key - VtDay.KeyOf(Math.Max(_vtFedUs, 0), rth) > 5)
+        {
+            _vt.RewindToDay(long.MinValue);          // skok o wiele dni: historia sprzed skoku nie przylega do nowego dnia
+            fresh = true;
+        }
+        if (fresh && _vtFedUs != long.MinValue && _vt.RestoreBefore(target) is { } cp)
+            _vtFedUs = cp - 1;       // cofnięcie bez liczenia dnia od nowa: stan z punktu kontrolnego, dalej tylko ticki od niego do kursora
+        else if (fresh || _vtFedUs == long.MinValue)
+        {
+            _vt.RewindToDay(key); _vtNoOlder = false;
+            _vtFedUs = Math.Max(VtDay.Window(key, rth, _inst).StartUs, _tickStartUs) - 1;
+            EnsureHistory(key);
+        }
+        if (target <= _vtFedUs) return;
+        var from = _vtFedUs;
+        var d0 = UtcDay(from + 1); var d1 = UtcDay(target);
+        foreach (var day in _provider.Days)
+        {
+            if (string.CompareOrdinal(day, d0) < 0) continue;
+            if (string.CompareOrdinal(day, d1) > 0) break;
+            var td = _td is not null && _tdDay == day ? _td : _provider.Load(day);
+            _vt.AddRange(td, UpperBound(td, from), UpperBound(td, target));
+        }
+        _vtFedUs = target;
+    }
+
+    private void EnsureHistory(long key)
+    {
+        for (var i = 0; i < InitialHistoryDays && _vt is not null && _vt.CountBefore(key) < InitialHistoryCandles; i++)
+        {
+            if (BeginOlder() is not { } req) break;
+            ApplyOlder(req, BuildOlder(req), scrolled: false);
+        }
+    }
+
+    // ───────────────────────── doczytywanie starszych dni V/T ─────────────────────────
+    /// <summary>Żądanie doczytania jednego starszego dnia V/T (wygasa, gdy bufor się zmieni).</summary>
+    public readonly record struct VtOlder(long Day, long Expected, int BuilderId, ChartInterval Iv, SessionMode Mode);
+
+    /// <summary>Można jeszcze doczytać starsze dni (nie sprawdza archiwum — to robi <see cref="BeginOlder"/>).</summary>
+    public bool VtMayHaveOlder => _vt is not null && !_vtNoOlder;
+
+    /// <summary>Wątek silnika: wybiera następny starszy dzień z ticków; null = brak (początek archiwum) lub to nie wykres V/T.</summary>
+    public VtOlder? BeginOlder()
+    {
+        if (_vt is null || _provider is null || !_init || _cursor < _tickStartUs || _vtNoOlder) return null;
+        var rth = _mode == SessionMode.Rth;
+        var oldest = _vt.OldestDay ?? VtDay.KeyOf(_cursor, rth);
+        for (var k = oldest - 1; k >= oldest - 14; k--)
+            if (VtHistory.HasData(_provider, k, rth, _inst)) return new VtOlder(k, oldest, _vtId, _iv, _mode);
+        _vtNoOlder = true;
+        return null;
+    }
+
+    /// <summary>Dowolny wątek: świece żądanego dnia (z pamięci podręcznej albo z ticków). Nie dotyka bufora wykresu.</summary>
+    public TickCandleDay BuildOlder(VtOlder req) =>
+        VtHistory.GetDay(_provider!, _inst, req.Mode, req.Iv, req.Day, _vtCache, LoadMemo);
+
+    /// <summary>Wątek silnika: dokłada dzień na początek wykresu. Zwraca liczbę dodanych świec (0 = dzień bez świec), -1 = żądanie wygasło.</summary>
+    public int ApplyOlder(VtOlder req, TickCandleDay day) => ApplyOlder(req, day, scrolled: true);
+
+    private int ApplyOlder(VtOlder req, TickCandleDay day, bool scrolled)
+    {
+        if (_vt is null || req.BuilderId != _vtId || (_vt.OldestDay ?? VtDay.KeyOf(_cursor, _mode == SessionMode.Rth)) != req.Expected) return -1;
+        _vt.Prepend(day);
+        if (scrolled) VtPrepended += day.Count;
+        return day.Count;
+    }
+
+    /// <summary>Doczytuje jeden starszy dzień synchronicznie (testy, zrzuty). Zwraca liczbę dodanych świec; -1 = brak starszych dni.</summary>
+    public int LoadOlderSync()
+    {
+        while (BeginOlder() is { } req)
+        {
+            var n = ApplyOlder(req, BuildOlder(req));
+            if (n != 0) return n;
+        }
+        return -1;
+    }
+
+    private TickDay LoadMemo(string day)
+    {
+        lock (_vtMemo)
+        {
+            if (_vtMemo.TryGetValue(day, out var m)) return m;
+            var t = _provider!.TryGet(day, out var have) ? have : _provider.Load(day);
+            if (_vtMemo.Count >= 2) _vtMemo.Remove(_vtMemo.Keys.OrderBy(k => k, StringComparer.Ordinal).First());
+            _vtMemo[day] = t;
+            return t;
+        }
     }
 
     /// <summary>Zużywa ticki do czasu <paramref name="target"/> włącznie (kursor = target). Wywołanie można ponowić po <see cref="AdvanceStatus.Waiting"/>.</summary>
@@ -226,7 +356,7 @@ public sealed class ReplayEngine
     public AdvanceResult StepCandle()
     {
         if (AtEnd) return AdvanceResult.End;
-        return AdvanceCore(_endUs, _b.Count);
+        return AdvanceCore(_endUs, Count);
     }
 
     /// <summary>Do przodu o <paramref name="deltaUs"/> (skoki „+15 min”, „+1 h”).</summary>
@@ -252,7 +382,7 @@ public sealed class ReplayEngine
                     if (e > lim || e <= _cursor) break;
                     AddCacheBars(_m1[idx].Time + 60);
                     _cursor = e; Publish();
-                    if (_b.Count != stopCount) return AdvanceResult.Done;
+                    if (Count != stopCount) return AdvanceResult.Done;
                 }
                 if (lim >= _tickStartUs) { _cursor = Math.Max(_cursor, _tickStartUs - 1); }   // ticki od tickStart jeszcze nie zużyte
                 else { _cursor = Math.Max(_cursor, lim); Publish(); return lim >= _endUs ? AdvanceResult.End : AdvanceResult.Done; }
@@ -278,7 +408,7 @@ public sealed class ReplayEngine
                     {
                         _pos = pos; _cursor = tt[pos - 1];
                         Publish();
-                        if (_b.Count != stopCount)
+                        if (Count != stopCount)
                         {
                             while (pos < n && tt[pos] == _cursor) { Consume(td, pos); pos++; }
                             _pos = pos; Publish();
@@ -325,16 +455,17 @@ public sealed class ReplayEngine
         var t = td.TimeUs[i];
         var m = MarketMinuteSec(t);
         var changed = false;
+        if (_vt is not null) { changed = _vt.Add(t, td.Price[i], td.Volume[i], td.Aggressor[i]); _vtFedUs = t; }
         if (!_hasAcc || m != _acc.Minute)
         {
             if (_hasAcc)
             {
                 var bar = _acc.ToBar();
-                _b.Add(in bar);
+                if (_vt is null) _b.Add(in bar);
                 MinuteClosed?.Invoke(bar);
             }
             _acc.Start(m, td.Price[i]); _hasAcc = true; _closedUntil = m;
-            changed = true;
+            if (_vt is null) changed = true;
         }
         _acc.Add(td.Price[i], td.Volume[i], td.Aggressor[i]);
         _lastTickUs = t;
@@ -370,7 +501,7 @@ public sealed class ReplayEngine
     private void AddCacheBars(long untilSec)
     {
         var i = LowerBound(_closedUntil);
-        for (; i < _m1.Length && _m1[i].Time < untilSec; i++) _b.Add(in _m1[i]);
+        if (_vt is null) for (; i < _m1.Length && _m1[i].Time < untilSec; i++) _b.Add(in _m1[i]);
         if (untilSec > _closedUntil) _closedUntil = untilSec;
     }
 
@@ -408,6 +539,8 @@ public sealed class ReplayEngine
     private static DateTime ParseDay(string day) => DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
     private static long DayStartUs(string day) => (ParseDay(day) - MarketTime.Epoch).Ticks / 10;
     private static long DayEndUs(string day) => DayStartUs(day) + 86_400L * 1_000_000L;
+    /// <summary>Ostatnia mikrosekunda doby UTC <paramref name="day"/> (yyyy-MM-dd).</summary>
+    public static long UtcDayLastUs(string day) => DayEndUs(day) - 1;
     private static string NextDay(string day) => ParseDay(day).AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static string MaxDay(string a, string? b) => b is not null && string.CompareOrdinal(b, a) > 0 ? b : a;
 

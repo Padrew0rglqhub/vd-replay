@@ -60,7 +60,7 @@ public static class McpIndicators
             if (va.Ts.Enabled) res.Add(new("ts", "Time & sales overlay", "main", false, null, [], "Visual — use vdr_ticks."));
             if (va.TimeStats.Enabled) res.Add(new("timestats", "Time statistics", "main", false, null, [], "Visual — not a series."));
             if (va.TimeHist.Enabled) res.Add(new("timehist", "Time histogram", "main", false, null, [], "Visual — not a series."));
-            for (var i = 0; i < va.Power.Length; i++) if (va.Power[i].Enabled) res.Add(new($"power{i + 1}", $"Power trades #{i + 1}", "main", false, null, [], "Visual markers of big trades — use vdr_ticks."));
+            for (var i = 0; i < va.Power.Length; i++) if (va.Power[i].Enabled || va.PowerRth?[i].Enabled == true) res.Add(new($"power{i + 1}", $"Power trades #{i + 1}", "main", false, null, [], "Visual markers of big trades — use vdr_ticks."));
         }
         if (c.Footprint) res.Add(new("footprint", "Footprint", "main", false, null, [], "Visual — use vdr_footprint."));
         return res;
@@ -115,6 +115,7 @@ public static class McpIndicators
         var item = List(chart, catalog).FirstOrDefault(i => i.Id == id) ?? throw new McpToolException($"Indicator '{id}' is not on chart {chart.Id} (see vdr_indicators).");
         if (item.Series.Length == 0) throw new McpToolException(CustomCatalog.NameOf(id) is not null ? item.Note! : $"'{item.Name}' is visual only: {item.Note}");
         if (!ChartInterval.TryParse(chart.Interval, out var iv, out _)) throw new McpToolException("Bad chart interval.");
+        if (iv.IsTickBased) throw new McpToolException(McpMarket.TickIntervalMessage);
         var inst = Instrument.ByUiName(chart.Symbol);
         var mode = chart.Mode.Equals("RTH", StringComparison.OrdinalIgnoreCase) ? SessionMode.Rth : SessionMode.Eth;
         count = Math.Clamp(count, 1, MaxRows);

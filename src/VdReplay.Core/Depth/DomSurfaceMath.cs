@@ -27,7 +27,7 @@ public readonly record struct TradeColumn(double Last, long Size, long Buy, long
     public int Side => Buy > Sell ? 1 : Sell > Buy ? -1 : 0;
 }
 
-/// <summary>Reguły rysowania DOM Surface z dekompilacji wzorzec (§3b.3.3–3b.3.4), bez WPF — testowalne.</summary>
+/// <summary>Reguły rysowania DOM Surface bez WPF — testowalne.</summary>
 public static class DomSurfaceMath
 {
     public const double DefaultUsPerPx = 500_000, MinUsPerPx = 5_000, MaxUsPerPx = 60_000_000;

@@ -93,7 +93,7 @@ public class ChartSettingsTests
     public void ChartSettings_Default_And_RoundTrip()
     {
         var d = new AppSettings();
-        Assert.Equal(("NQ", "5m", "ETH"), (d.ChartSymbol, d.ChartInterval, d.ChartSession));
+        Assert.Equal(("MNQ", "5m", "ETH"), (d.ChartSymbol, d.ChartInterval, d.ChartSession));
         using var t = new TempDir();
         var store = new SettingsStore(t.Path);
         store.Save(new AppSettings { ChartSymbol = "MGC", ChartInterval = "1D", ChartSession = "RTH" });
@@ -108,7 +108,7 @@ public class ChartSettingsTests
         File.WriteAllText(Path.Combine(t.Path, "settings.json"), "{ \"WindowWidth\": 1500, \"RailCollapsed\": true }");
         var s = new SettingsStore(t.Path).Load();
         Assert.Equal(1500, s.WindowWidth);
-        Assert.Equal("NQ", s.ChartSymbol);
+        Assert.Equal("MNQ", s.ChartSymbol);
     }
 
     [Theory]
@@ -120,9 +120,9 @@ public class ChartSettingsTests
     [Fact]
     public void Instrument_Mapping_Ui_To_Archive()
     {
-        Assert.Equal("MNQ", Instrument.ByUiName("NQ").DataName);
+        Assert.Equal("MNQ", Instrument.ByUiName("MNQ").DataName);
         Assert.Equal("ES", Instrument.ByUiName("es").DataName);
         Assert.Equal("MGC", Instrument.ByUiName("MGC").DataName);
-        Assert.Equal("NQ", Instrument.ByUiName("???").UiName);
+        Assert.Equal("MNQ", Instrument.ByUiName("???").UiName);
     }
 }

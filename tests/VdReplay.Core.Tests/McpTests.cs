@@ -33,7 +33,7 @@ internal sealed class FakeVdrHost : IVdrHost
     private static VaSettings NewVa() { var v = new VaSettings(); v.Vwaps[0].Enabled = true; v.Vwaps[0].Unit = VaUnit.Days; v.Vwaps[0].Value = 1; v.Left.Enabled = true; return v; }
     public long FirstTickSec(Instrument inst) => 0;
     public TradesExport? OpenExport() => OpenId is null ? null : Live;
-    public M1Bar[]? M1(Instrument inst) => inst.UiName == "NQ" ? Minutes : null;
+    public M1Bar[]? M1(Instrument inst) => inst.UiName == "MNQ" ? Minutes : null;
     public TickDay? Ticks(Instrument inst, string utcDay) => TickData.TryGetValue(utcDay, out var t) ? t : null;
     public MacroCalendar? Calendar() => Cal;
     public (byte[] Data, string Mime)? Image(string path) => ([1, 2, 3], "image/jpeg");
@@ -169,7 +169,7 @@ public class McpProtocolTests
         Assert.Contains("2", Text(await Tool(p, "vdr_clear_ai_drawings")));
         Assert.False(IsErr(await Tool(p, "vdr_replay", new JsonObject { ["action"] = "pause" })));
         Assert.True(IsErr(await Tool(p, "vdr_replay", new JsonObject { ["action"] = "buy" })));
-        Assert.Equal(["note:t1:append:hi", "note:session:replace:s", "draw:hline:NQ:20100.25", "clear", "replay:pause"], h.Calls);
+        Assert.Equal(["note:t1:append:hi", "note:session:replace:s", "draw:hline:MNQ:20100.25", "clear", "replay:pause"], h.Calls);
     }
 
     [Fact]

@@ -38,6 +38,9 @@ public sealed partial class CandleChart
     private FootprintSettings? _fps;
     private ReplayEngine? _engine;
     private Instrument? _inst;
+    /// <summary>Źródło order flow świec V/T (builder silnika replaya albo podglądu); null na wykresie czasowym.</summary>
+    internal Func<TickCandleBuilder?>? VtBuilder { get; set; }
+    private TickCandleBuilder? Vt => Tk && VtBuilder?.Invoke() is { } b && b.Interval == _iv ? b : null;
     private int _fpSig;
     private readonly Dictionary<FootprintBar, FpAnalysis> _anCache = new(ReferenceEqualityComparer.Instance);
     private Brush?[]? _fpBrushes;
@@ -93,7 +96,7 @@ public sealed partial class CandleChart
     private FpFrame? PrepareFootprint(int first, int last, double lo, double hi, double pw, double ph)
     {
         FootprintPending = false;
-        if (_feed is null || _fps is not { Enabled: true } s || _inst is null || hi <= lo || !_inst.HasTradeData) return null;   // kwotowania: bez agresora nie ma komórek kupno/sprzedaż
+        if (_feed is null || _fps is not { Enabled: true } s || _inst is null || hi <= lo || !_inst.HasTradeData || Tk && Vt is null) return null;   // kwotowania: bez agresora nie ma komórek kupno/sprzedaż
         var cellH = _inst.TickSize * s.CustomStep / (hi - lo) * ph;
         double t;
         if (ForceCells) t = 1;
@@ -110,7 +113,7 @@ public sealed partial class CandleChart
         if (last < hIdx) return null;
         first = Math.Max(first, hIdx);
         var from = s is { StackedOn: true, ImbalanceOn: true } ? Math.Max(hIdx, first - StackedLookback) : first;
-        var bars = _feed.Get(_c, _n, from, last, _iv, _mode, s.CustomStep, _engine, out var pending);
+        var bars = _feed.Get(_c, _n, from, last, _iv, _mode, s.CustomStep, _engine, out var pending, Vt);
         FootprintPending = pending;
         var an = new FpAnalysis?[bars.Length];
         for (var k = 0; k < bars.Length; k++)

@@ -14,6 +14,8 @@ public interface ITickDayProvider
     TickDay Load(string day);
     /// <summary>Zaczyna wczytywanie w tle.</summary>
     void Prefetch(string day);
+    /// <summary>Odcisk źródła dnia (rozmiar i czas zapisu pliku); zmiana = dane dnia się zmieniły. 0 = brak odcisku (cache na dysku wtedy nie jest używany).</summary>
+    long Stamp(string day) => 0;
 }
 
 /// <summary>
@@ -75,6 +77,12 @@ public sealed class TickDayStore : ITickDayProvider
             catch (Exception ex) { OnError?.Invoke(day, ex); }
             finally { lock (_lock) _inflight.Remove(day); }
         });
+    }
+
+    public long Stamp(string day)
+    {
+        var fi = new FileInfo(Path.Combine(_dir, day + ".parquet"));
+        return fi.Exists ? (fi.LastWriteTimeUtc.Ticks * 31) ^ fi.Length : 0;
     }
 
     public void Clear() { lock (_lock) _loaded.Clear(); }

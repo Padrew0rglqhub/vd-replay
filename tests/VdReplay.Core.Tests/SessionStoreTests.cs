@@ -10,7 +10,7 @@ public class SessionStoreTests
     {
         using var tmp = new TempDir();
         var store = new SessionStore(tmp.Path);
-        var s = store.Create("NQ 2026-08-12", "NQ", 1_786_000_000_000_000L, ChartInterval.Parse("90m"), SessionMode.Rth);
+        var s = store.Create("NQ 2026-08-12", "MNQ", 1_786_000_000_000_000L, ChartInterval.Parse("90m"), SessionMode.Rth);
         Assert.True(File.Exists(Path.Combine(tmp.Path, "sessions", s.Id, "session.json")));
         s.CursorUs = 1_786_000_123_456_789L; s.Workspace!.Charts[0].Interval = "2h";
         store.Save(s);
@@ -18,7 +18,7 @@ public class SessionStoreTests
         Assert.Equal(1_786_000_123_456_789L, l.CursorUs);   // dokładnie do mikrosekundy
         Assert.Equal(1_786_000_000_000_000L, l.StartUs);
         Assert.Equal("2h", l.Interval); Assert.Equal(SessionMode.Rth, l.SessionMode);
-        Assert.Equal("NQ", l.Symbol); Assert.Equal("NQ 2026-08-12", l.Name);
+        Assert.Equal("MNQ", l.Symbol); Assert.Equal("NQ 2026-08-12", l.Name);
         Assert.True(l.ModifiedUtc >= l.CreatedUtc);
     }
 
@@ -38,7 +38,7 @@ public class SessionStoreTests
     {
         using var tmp = new TempDir();
         var store = new SessionStore(tmp.Path);
-        var a = store.Create("a", "NQ", 1, ChartInterval.M5, SessionMode.Eth);
+        var a = store.Create("a", "MNQ", 1, ChartInterval.M5, SessionMode.Eth);
         Thread.Sleep(1100);
         var b = store.Create("b", "ES", 2, ChartInterval.M5, SessionMode.Eth);
         Thread.Sleep(1100);
@@ -133,10 +133,10 @@ public class SessionLayoutTests
             Layout = "3", Active = 2, SplitA = 0.62, SplitB = 0.35,
             Charts =
             [
-                ChartSpec.Of("NQ", "1m", "ETH", 0),
+                ChartSpec.Of("MNQ", "1m", "ETH", 0),
                 ChartSpec.Of("ES", "5m", "RTH", 2),
                 new ChartSpec { Symbol = "MGC", Interval = "90m", Mode = "ETH", Detached = true, Slot = -1, Left = -1700, Top = 40, Width = 1200, Height = 700, Maximized = true },
-                ChartSpec.Of("NQ", "15m", "ETH", 1),
+                ChartSpec.Of("MNQ", "15m", "ETH", 1),
             ],
         };
         var s = store.Create("układ", 1000, ws);
@@ -145,13 +145,13 @@ public class SessionLayoutTests
         var w = l.Workspace!;
         Assert.Equal("3", w.Layout); Assert.Equal(2, w.Active);
         Assert.Equal(0.62, w.SplitA); Assert.Equal(0.35, w.SplitB);
-        Assert.Equal(["NQ", "ES", "MGC", "NQ"], w.Charts.Select(c => c.Symbol));
+        Assert.Equal(["MNQ", "ES", "MGC", "MNQ"], w.Charts.Select(c => c.Symbol));
         Assert.Equal(["1m", "5m", "90m", "15m"], w.Charts.Select(c => c.Interval));
         Assert.Equal([0, 2, -1, 1], w.Charts.Select(c => c.Slot));
         var d = w.Charts[2];
         Assert.True(d.Detached); Assert.True(d.Maximized);
         Assert.Equal((-1700, 40, 1200, 700), (d.Left, d.Top, d.Width, d.Height));
-        Assert.Equal("NQ+ES+MGC", l.SymbolsLabel);
+        Assert.Equal("MNQ+ES+MGC", l.SymbolsLabel);
         Assert.Equal(("MGC", "90m"), (l.Symbol, l.Interval));   // pola zgodności wstecz = aktywny wykres (indeks 2)
     }
 
@@ -167,7 +167,7 @@ public class SessionLayoutTests
         Assert.Equal("3", w.Layout);                                // 3 wykresy w głównym oknie → układ urósł
         Assert.Equal(3, w.Charts.Select(c => c.Slot).Distinct().Count());
         Assert.All(w.Charts, c => Assert.InRange(c.Slot, 0, 2));
-        Assert.Equal(["NQ", "ES", "MGC"], w.Charts.Select(c => c.Symbol));
+        Assert.Equal(["MNQ", "ES", "MGC"], w.Charts.Select(c => c.Symbol));
         Assert.Equal("5m", w.Charts[0].Interval); Assert.Equal("ETH", w.Charts[0].Mode);
         Assert.InRange(w.Active, 0, 2);
 

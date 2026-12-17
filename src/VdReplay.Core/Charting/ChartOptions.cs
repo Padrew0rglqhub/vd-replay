@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace VdReplay.Core.Charting;
 
 /// <summary>Styl linii separatora / poziomu.</summary>
@@ -58,6 +60,52 @@ public sealed class SessionDef
     public override string ToString() => $"{Name}/{Enabled}/{StartMin}/{Zone}";
 }
 
+/// <summary>
+/// Własny separator czasu: pionowa linia o godzinie dnia (<see cref="StartMin"/> w strefie <see cref="Zone"/>, id IANA) w wybrane dni tygodnia tej strefy (maska jak w <see cref="ZonedTimeOfDay"/>).
+/// Nazwa = etykieta przy osi czasu (gdy <see cref="ShowLabel"/>). Kolor null = domyślny z palety. Rysowana na wykresach minutowych i godzinowych.
+/// </summary>
+public sealed class CustomSeparator
+{
+    public string Name { get; set; } = "Separator";
+    public bool Enabled { get; set; } = true;
+    public int StartMin { get; set; }
+    public string Zone { get; set; } = "Etc/UTC";
+    public string? Color { get; set; }
+    public LineKind Style { get; set; } = LineKind.Dash;
+    public int Width { get; set; } = 1;
+    public int Days { get; set; } = ZonedTimeOfDay.Weekdays;
+    public bool ShowLabel { get; set; } = true;
+    public string? LabelBack { get; set; }
+    public string? LabelText { get; set; }
+
+    private string? _zoneId;
+    private TimeZoneInfo? _zoneInfo;
+    /// <summary>Strefa z <see cref="Zone"/> (trzymana, dopóki id się nie zmieni); null, gdy systemowi brak tej strefy.</summary>
+    [JsonIgnore] public TimeZoneInfo? ZoneInfo
+    {
+        get
+        {
+            if (!ReferenceEquals(_zoneId, Zone) && _zoneId != Zone) { _zoneId = Zone; _zoneInfo = MarketTime.TryZone(Zone); }
+            return _zoneInfo;
+        }
+    }
+
+    public CustomSeparator() { }
+    public CustomSeparator(string name, int startMin, string zone) { Name = name; StartMin = startMin; Zone = zone; }
+
+    public void Normalize()
+    {
+        Name = (Name ?? "").Trim();
+        if (Name.Length > 24) Name = Name[..24];
+        StartMin = Math.Clamp(StartMin, 0, 24 * 60 - 1);
+        if (MarketTime.TryZone(Zone) is null) Zone = "Etc/UTC";
+        if (!Enum.IsDefined(Style)) Style = LineKind.Dash;
+        Width = Math.Clamp(Width, 1, 5);
+        Days &= ZonedTimeOfDay.AllDays;
+        Color = OrderFlow.ProfileColor.Normalize(Color); LabelBack = OrderFlow.ProfileColor.Normalize(LabelBack); LabelText = OrderFlow.ProfileColor.Normalize(LabelText);
+    }
+}
+
 /// <summary>Ustawienia jednego poziomu ceny (DAY HIGH, PREVIOUS DAY LOW…).</summary>
 public sealed class PriceLevelSettings
 {
@@ -93,12 +141,19 @@ public sealed class ChartOptions
     public LevelsSession LevelsBy { get; set; } = LevelsSession.Eth;
     /// <summary>Sesje separatora SESSION (lista w „Time separators”); brak w starym pliku = <see cref="DefaultSessions"/>, pusta lista zostaje pusta.</summary>
     public List<SessionDef>? Sessions { get; set; }
+    /// <summary>Własne separatory czasu (godzina + strefa); brak w starym pliku = pusta lista.</summary>
+    public List<CustomSeparator> CustomSeparators { get; set; } = [];
     /// <summary>Wygląd świec (korpus, obramowanie, knot); kolor null = kolor z motywu.</summary>
     public CandleStyle Candles { get; set; } = new();
+    /// <summary>Pod ceną na osi ceny: czas do zamknięcia bieżącej świecy (czas replayu). Brak pola w starym pliku = włączone.</summary>
+    public bool CandleCountdown { get; set; } = true;
+    /// <summary>Zegar replayu na wykresie (domyślnie wyłączony).</summary>
+    public ChartClockSettings Clock { get; set; } = new();
 
     /// <summary>Domyślne sesje, w czasie wykresu (PL): Asia 00:00, London 08:00 (PL); New York 09:30 w strefie NY (otwarcie RTH, poprawne także w tygodniach różnicy DST).</summary>
     public static List<SessionDef> DefaultSessions() => [new("Asia", 0), new("London", 8 * 60), new("New York", 9 * 60 + 30, SessionZone.NewYork)];
     public const int MaxSessions = 12;
+    public const int MaxCustomSeparators = 12;
 
     public ChartOptions() => Normalize();
 
@@ -123,11 +178,15 @@ public sealed class ChartOptions
         if (!Enum.IsDefined(LevelsBy)) LevelsBy = LevelsSession.Eth;
         Sessions = Sessions is null ? DefaultSessions() : Sessions.Where(x => x is not null).Take(MaxSessions).ToList();
         foreach (var x in Sessions) x.Normalize();
+        CustomSeparators = CustomSeparators is null ? [] : CustomSeparators.Where(x => x is not null).Take(MaxCustomSeparators).ToList();
+        foreach (var x in CustomSeparators) x.Normalize();
         Candles ??= new(); Candles.Normalize();
+        Clock ??= new(); Clock.Normalize();
     }
 
     public bool AnyLevel => Levels.Values.Any(l => l.Enabled);
     public bool AnySeparator => Separators.Values.Any(s => s.Enabled);
+    public bool AnyCustomSeparator => CustomSeparators.Any(s => s.Enabled);
 }
 
 /// <summary>Świece: korpus, obramowanie i knot włączane osobno, każdy z kolorem wzrostowym i spadkowym (null = kolor z motywu).</summary>

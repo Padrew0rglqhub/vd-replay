@@ -112,7 +112,7 @@ public class AiJournalTests
         var b = OneTrade(out var tid);
         var rows = b.History.Where(h => h.TradeId == tid).Select(h => TradeRow.Of(h, b.Spec(h.Symbol))).ToList();
         var f = JournalPrompts.TradeFacts(rows, "Still open: MNQ long 1 @ 20000", "waited for PDL", 0, 2);
-        Assert.Contains("Symbol: MNQ (NQ), side: long", f);
+        Assert.Contains("Symbol: MNQ (MNQ), side: long", f);
         Assert.Contains("Entry: 20000 at 2026-08-12 15:30:00", f);
         Assert.Contains("Initial stop: 19990", f);
         Assert.Contains("Still open", f);

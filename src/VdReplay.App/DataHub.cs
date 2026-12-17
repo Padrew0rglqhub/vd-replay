@@ -29,6 +29,8 @@ internal static class DataHub
     /// <summary>Wczytuje od nowa pliki instrumentów usera.</summary>
     public static void Reload()
     {
+        // wbudowane (MNQ/ES/MGC) tylko z danymi w archiwum — czysty user nie widzi pustych instrumentów
+        Instrument.SetBuiltinWithData(Instrument.Builtin.Where(b => CacheBuilder.ListDays(b.TickDir(ArchiveRoot)).Count > 0));
         LoadErrors = InstrumentCatalog.LoadAndRegister(DataDir);
         foreach (var e in LoadErrors) CrashLog.Info("instrument file: " + e);
     }

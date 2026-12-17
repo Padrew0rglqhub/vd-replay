@@ -134,7 +134,7 @@ internal static partial class Autoplay
         vm.SelectedSymbol = es;
         await Until(() => second.Instrument.UiName == "ES" && !rv.IsBusy && second.Engine?.Instrument.UiName == "ES", 30000);
         Check("rail click changes the active chart symbol, session continues", second.IsActive && second.Instrument.UiName == "ES" && rv.HasSession && SameTime(), $"{second.Instrument.UiName}");
-        Check("other chart keeps its symbol", ws.Charts[0].Instrument.UiName == "NQ" && ws.Charts[0].Engine?.Instrument.UiName == "NQ");
+        Check("other chart keeps its symbol", ws.Charts[0].Instrument.UiName == "MNQ" && ws.Charts[0].Engine?.Instrument.UiName == "MNQ");
 
         var t0 = rv.TimeUs;
         rv.StepTickCommand.Execute(null); await Until(() => rv.TimeUs > t0 && !rv.IsBusy, 5000);

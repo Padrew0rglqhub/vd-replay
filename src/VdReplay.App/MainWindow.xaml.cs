@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,6 +27,7 @@ public partial class MainWindow : Window
         AiService.Init(_settings.Ai, store.DataDir);
         CustomHub.Init(store.DataDir);
         var archive = ArchivePaths.Resolve(archiveOverride, _settings.ArchiveRoot, store.DataDir);   // archiwum CME tylko, gdy istnieje; inaczej <data>
+        PowerPresetStore.Enabled = true;   // presety Big trades (power-presets.json) tylko w prawdziwej apce, nie w zrzutach
         DataHub.Init(store.DataDir, archive);   // instrumenty usera z <data>/instruments — przed odczytem układu wykresów
         PrepareWorkspaces(_settings);
         var svc = new ChartDataService(archive, Path.Combine(store.DataDir, "cache"));
@@ -53,6 +55,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             _windows.Sync(); _ = StartChartsAsync();
+            if (!_autoplay && TourState.ShouldAutoStart(_settings)) Dispatcher.BeginInvoke(StartTour, System.Windows.Threading.DispatcherPriority.ApplicationIdle);   // przewodnik: tylko przy pierwszym uruchomieniu
             if (_settings.StartWithLastSession && !_autoplay && _vm.ContinueLabel is not null) _ = _vm.ContinueAsync();   // ustawienia → General → Start screen
         };   // odpięte okna wracają na swoje miejsca po pokazaniu głównego
         _vm.StartClock();
@@ -73,6 +76,13 @@ public partial class MainWindow : Window
             }
             _vm.Replay.Pause(save: false); _vm.Replay.SaveCursor(); SaveSettings(); _windows?.Shutdown(); _vm.Mcp?.Dispose();
         };
+        if (_settings.CheckForUpdates)   // baner „nowa wersja” (jedno zapytanie w tle po załadowaniu okna)
+        {
+            Loaded += (_, _) =>
+            {
+                UpdateNotifier.Start(OverlayHost());
+            };
+        }
         Application.Current.SessionEnding += (_, _) => _closeConfirmed = true;   // wylogowanie / zamknięcie Windows: bez pytania
         // zębatka → Appearance „Apply”: motyw zapisany globalnie, stan zapisany przez zwykłe zamknięcie, apka startuje od nowa z nowymi kolorami
         Theme.ThemeService.ApplyAndRestart = name =>
@@ -126,6 +136,181 @@ public partial class MainWindow : Window
         EventManager.RegisterClassHandler(typeof(Window), PreviewMouseMoveEvent, new MouseEventHandler(Input), true);
     }
 
+    private Grid? _overlayHost;
+    private Views.TourOverlay? _tour;
+
+    /// <summary>Siatka nad całą apką (baner aktualizacji, przewodnik); tworzona przy pierwszym użyciu wokół głównego widoku.</summary>
+    private Grid OverlayHost()
+    {
+        if (_overlayHost is null)
+        {
+            var shell = Root.Child;
+            _overlayHost = new Grid(); Root.Child = null; _overlayHost.Children.Add(shell); Root.Child = _overlayHost;
+        }
+        return _overlayHost;
+    }
+
+    /// <summary>Przewodnik (pierwsze uruchomienie albo Help → Show tour). Flaga „widziany” zapisuje się od razu — przerwanie nie wraca przy każdym starcie.</summary>
+    internal void StartTour()
+    {
+        if (_tour is not null) return;
+        var host = OverlayHost();
+        TourState.MarkSeen(_settings); SaveSettings();
+        _vm.Replay.EndHold();
+        _vm.IsSessionScreen = true;   // część 1 zawsze na dashboardzie
+        if (_vm.Replay.DaysOf(TourSymbol).Count == 0 && !DemoJob.Running) _ = DemoJob.StartAsync();   // dane demo w tle już podczas części 1
+        var tour = new Views.TourOverlay(this, Views.TourSteps.Dashboard(OpenDataForTour, () => Views.PlatformSettingsWindow.Current?.Close()));
+        _tour = tour;
+        tour.Closed += done => { _tour = null; if (done) _ = ChartTourAsync(); };
+        host.Children.Add(tour);
+    }
+
+    /// <summary>Krok przewodnika „Add your data”: ustawienia na zakładce Data, ułożone tak, żeby obok zmieścił się dymek (24” i ultrawide).</summary>
+    private void OpenDataForTour()
+    {
+        Views.PlatformSettingsWindow.Open(this, _vm, "Data");
+        if (Views.PlatformSettingsWindow.Current is not { } w || PresentationSource.FromVisual(OverlayHost()) is not { CompositionTarget: { } ct }) return;
+        var host = OverlayHost();
+        var tl = ct.TransformFromDevice.Transform(host.PointToScreen(new Point(0, 0)));
+        double W = host.ActualWidth, H = host.ActualHeight;
+        const double bubble = 340 + 40;                                   // dymek przewodnika + odstępy
+        var width = Math.Max(w.MinWidth, Math.Min(1060, W - bubble - 24));
+        w.Width = width; w.Height = Math.Max(w.MinHeight, Math.Min(720, H - 32));
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Left = W - 1060 >= 2 * bubble ? tl.X + (W - width) / 2 : tl.X + 12;   // szeroki ekran: środek, wąski: do lewej, dymek z prawej
+        w.Top = tl.Y + (H - w.Height) / 2;
+        void Re(object? _, EventArgs __) => _tour?.Relayout();
+        w.ContentRendered += Re; w.LocationChanged += Re; w.SizeChanged += (_, _) => _tour?.Relayout();
+        Dispatcher.BeginInvoke(() => _tour?.Relayout(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Diagnostyka --tour-shots: okno w zadanym rozmiarze, przewodnik krok po kroku, PNG każdego kroku, potem zamknięcie.</summary>
+    internal void StartTourShots(string dir, double w, double h) =>
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                WindowState = WindowState.Normal; Left = 0; Top = 0; Width = w; Height = h;
+                await Task.Delay(1500);
+                StartTour();
+                var n = 0;
+                async Task Steps(string part)
+                {
+                    var tour = _tour!;
+                    for (var k = 0; _tour == tour && k < 20; k++)
+                    {
+                        await Task.Delay(900);
+                        Shot(Path.Combine(dir, $"{++n:00}-{part}.png"));
+                        tour.Next();
+                    }
+                }
+                await Steps("dashboard");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while ((_tour is null || _tour.Waiting) && sw.Elapsed < TimeSpan.FromMinutes(20))
+                {
+                    await Task.Delay(1000);
+                    if (sw.Elapsed.TotalSeconds % 60 < 1 && _tour is { Waiting: true }) Shot(Path.Combine(dir, $"wait-{(int)sw.Elapsed.TotalMinutes:00}.png"));
+                }
+                if (_tour is { Waiting: false }) await Steps("chart");
+                else CrashLog.Info("tour-shots: chart part did not start");
+                if (Views.TourSteps.Find(this, e => e is Views.ChartCardView) is Views.ChartCardView card)
+                {
+                    var pop = card.ShowAddForShot("T", "100");
+                    await Task.Delay(600);
+                    Shot(Path.Combine(dir, "zz-interval.png"), pop);
+                }
+            }
+            catch (Exception ex) { CrashLog.Write("tour-shots", ex); }
+            Close();
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+    private void Shot(string file, FrameworkElement? what = null)
+    {
+        var e = what ?? (FrameworkElement)Content;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(e.ActualWidth * dpi.DpiScaleX), (int)(e.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(e);
+        if (what is null && Views.PlatformSettingsWindow.Current is { Content: FrameworkElement sv } && sv.ActualWidth > 0)
+        {   // okno ustawień (krok „Add your data”) nałożone na zrzut w swoim miejscu
+            var at = e.PointFromScreen(sv.PointToScreen(new Point(0, 0)));
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawRectangle(new VisualBrush(sv), null, new Rect(at, new Size(sv.ActualWidth, sv.ActualHeight)));
+            bmp.Render(dv);
+        }
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var fs = File.Create(file); enc.Save(fs);
+    }
+
+    private const string TourSymbol = VdReplay.Core.Data.BinanceDemo.DefaultSymbol;
+    private const string TourSessionName = "BTC demo (tour)";
+
+    /// <summary>Część 2 przewodnika: dane demo BTC (pobiera, gdy brak), sesja demo z trade panelem, potem kroki na wykresie.</summary>
+    private async Task ChartTourAsync()
+    {
+        var host = OverlayHost();
+        var wait = new Views.TourOverlay(this, [new Views.TourStep("Preparing the demo chart", "Opening the BTCUSDT demo session…", _ => null)]) { Waiting = true };
+        _tour = wait;
+        var cancelled = false;
+        wait.Closed += _ => { cancelled = true; if (_tour == wait) _tour = null; };
+        host.Children.Add(wait);
+        try
+        {
+            var days = _vm.Replay.DaysOf(TourSymbol);
+            if (days.Count == 0)
+            {
+                void Status() => Dispatcher.BeginInvoke(() => { if (!cancelled) wait.SetText("Downloading the demo data (BTCUSDT, last full week, free Binance files)…" + Environment.NewLine + DemoJob.Status); });
+                DemoJob.Changed += Status;
+                try
+                {
+                    string? err = null;
+                    if (!DemoJob.Running) err = await DemoJob.StartAsync(sync: true);   // pobieranie z części 1 nie ruszyło albo się skończyło bez danych
+                    Status();
+                    while (DemoJob.Running && !cancelled) await Task.Delay(250);         // ruszyło na starcie przewodnika — czekamy na koniec
+                    if (cancelled) { if (DemoJob.Running) DemoJob.Cancel(); return; }
+                    days = _vm.Replay.DaysOf(TourSymbol);
+                    if (err is not null || days.Count == 0)
+                    {
+                        wait.SetText("The demo data could not be downloaded" + (err is not null ? $" ({err})" : "") + ". "
+                            + "You can load it later in Get data, then run the tour again from Help." + Environment.NewLine + DemoJob.Status);
+                        wait.SetSkipLabel("Close");
+                        return;
+                    }
+                }
+                finally { DemoJob.Changed -= Status; }
+            }
+            if (cancelled) return;
+            wait.SetText("Opening the BTCUSDT demo session… The first time the app builds the chart cache, which can take a few minutes.");
+            var existing = _vm.Replay.Sessions.FirstOrDefault(s => s.Info.Name == TourSessionName)?.Info;
+            if (existing is not null) await _vm.Replay.OpenAsync(existing);
+            else
+            {
+                var list = days.ToList();
+                var day = list[list.Count / 2];   // środek tygodnia demo
+                PlTime.TryParse(day.ToString("yyyy-MM-dd"), "15:00", out var startUs, out _);
+                await _vm.Replay.CreateAndOpenAsync(TourSessionName, TourSymbol, startUs);
+            }
+            if (cancelled) return;
+            _vm.IsSessionScreen = false;
+            await Task.Delay(300);
+            if (Views.TourSteps.Find(this, e => e is Views.TradePanelView) is null) _vm.Charts.AddExtra(PanelSpec.KindTradePanel);
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            await Task.Delay(400);
+            if (cancelled) return;
+            wait.Close(false);
+            cancelled = false;
+            var tour = new Views.TourOverlay(this, Views.TourSteps.Chart());
+            _tour = tour;
+            tour.Closed += _ => _tour = null;
+            host.Children.Add(tour);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Tour demo", ex);
+            if (!cancelled) { wait.SetText("The demo chart could not be opened: " + ex.Message); wait.SetSkipLabel("Close"); }
+        }
+    }
+
     /// <summary>Start: wczytuje wszystkie wykresy układu (budowa cache jest szeregowana wewnątrz serwisu danych).</summary>
     private async Task StartChartsAsync()
     {
@@ -145,6 +330,7 @@ public partial class MainWindow : Window
     // Klawisze replaya działają, gdy fokus jest w oknie, ale nie w polu tekstowym.
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_tour is not null) return;   // przewodnik sam obsługuje strzałki / Esc
         if (Keyboard.FocusedElement is TextBox or PasswordBox or System.Windows.Controls.Primitives.TextBoxBase) return;
         if (e.Key == Key.Escape && Views.BindBrush.Current?.BrushLayerView is { } brush) { brush.Cancel(); e.Handled = true; return; }   // pędzel Bind: Esc anuluje
         if (Views.CandleChart.DragKey(e.Key)) { e.Handled = true; return; }   // strzałki w trakcie przeciągania rysunku: świeca / tick (przed krokami replaya)

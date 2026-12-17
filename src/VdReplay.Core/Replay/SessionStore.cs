@@ -9,7 +9,7 @@ public sealed class SessionInfo
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     /// <summary>Nazwa w UI: NQ / ES / MGC.</summary>
-    public string Symbol { get; set; } = "NQ";
+    public string Symbol { get; set; } = "MNQ";
     public long StartUs { get; set; }
     public long CursorUs { get; set; }
     public string Interval { get; set; } = "5m";
@@ -42,6 +42,7 @@ public sealed class SessionInfo
     /// <summary>Uzupełnia i naprawia układ (migracja starego pliku jednosymbolowego = układ „1” z jednym wykresem).</summary>
     public ChartLayoutState EnsureWorkspace()
     {
+        Symbol = Instrument.Canonical(Symbol);
         Workspace ??= ChartLayoutState.Single(Symbol, Interval, Mode);
         Workspace.Normalize(Symbol, Interval, Mode);
         return Workspace;

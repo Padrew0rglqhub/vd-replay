@@ -11,7 +11,7 @@ public sealed class AppSettings
     public bool RailCollapsed { get; set; }
 
     /// <summary>Wykres: symbol (nazwa w UI), interwał ("1m".."1D") i sesja ("ETH"/"RTH").</summary>
-    public string ChartSymbol { get; set; } = "NQ";
+    public string ChartSymbol { get; set; } = "MNQ";
     public string ChartInterval { get; set; } = "5m";
     public string ChartSession { get; set; } = "ETH";
 
@@ -32,6 +32,9 @@ public sealed class AppSettings
 
     /// <summary>Własne interwały użytkownika (etykiety, np. "90m", "2D"), w kolejności dodania.</summary>
     public List<string> CustomIntervals { get; set; } = [];
+
+    /// <summary>Własne cele menu „Jump” (nazwa, godzina, strefa); null = jeszcze nie zapisane (gotowe przykłady <see cref="JumpTarget.Defaults"/>), pusta lista zostaje pusta.</summary>
+    public List<JumpTarget>? JumpTargets { get; set; }
 
     /// <summary>Replay: prędkość (krotność czasu rynkowego) i automatyczny przeskok poza sesją RTH.</summary>
     public double ReplaySpeed { get; set; } = 10;
@@ -59,6 +62,8 @@ public sealed class AppSettings
 
     /// <summary>zębatka „Chart time zone”: id strefy (IANA albo Windows) dla osi czasu, etykiet, paneli, AI i MCP; null = strefa systemu Windows.</summary>
     public string? ChartTimeZone { get; set; }
+    /// <summary>Przewodnik po pierwszym uruchomieniu został pokazany (Next / Skip / koniec); ponownie: Help → Show tour.</summary>
+    public bool TourSeen { get; set; }
     /// <summary>zębatka Appearance: nazwa aktywnego motywu kolorów (globalnie, nie per workspace); null = VD Dark.</summary>
     public string? Theme { get; set; }
     /// <summary>Dashboard (e7g): nazwa tradera w profilu; null = nazwa konta Windows.</summary>
@@ -82,6 +87,8 @@ public sealed class AppSettings
     // ───────────────────────── okno ustawień (e7h) ─────────────────────────
     /// <summary>Ekran startowy: false (domyślnie) = dashboard, true = od razu ostatnia sesja (jak Continue).</summary>
     public bool StartWithLastSession { get; set; }
+    /// <summary>Przy starcie (w tle) zapytaj GitHub Releases o nowszą wersję; stare pliki bez pola = włączone.</summary>
+    public bool CheckForUpdates { get; set; } = true;
     /// <summary>Pytanie przed zamknięciem apki, gdy jest otwarta sesja replaya (domyślnie wł.).</summary>
     public bool ConfirmClose { get; set; } = true;
     /// <summary>Start w zapisanym rozmiarze i miejscu okna (domyślnie wł.); wył. = okno domyślne na środku ekranu.</summary>
@@ -109,6 +116,7 @@ public sealed class AppSettings
     public void Normalize()
     {
         SnapPx = Math.Clamp(SnapPx, 0, MaxSnapPx);
+        if (JumpTargets is not null) { JumpTargets = JumpTargets.Where(t => t is not null).Take(JumpTarget.MaxTargets).ToList(); foreach (var t in JumpTargets) t.Normalize(); }
         DefaultSlippageTicks = Math.Clamp(DefaultSlippageTicks, 0, 100);
         if (double.IsNaN(DefaultCommission) || DefaultCommission < 0) DefaultCommission = 0;
         if (DrawBarX is { } x) DrawBarX = double.IsFinite(x) ? Math.Clamp(x, 0, 1) : null;

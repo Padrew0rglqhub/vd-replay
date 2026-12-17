@@ -83,14 +83,18 @@ internal sealed partial class DashboardView : UserControl
         _page.Children.Clear();
         var prof = ProfileStats.Of(_all, DateTime.Now);
         _page.Children.Add(BannerCard());
-        _page.Children.Add(Kit.Section("Trader profile"));
+        var top = Kit.Section("Trader profile"); top.Name = "TourStatsTop";   // nazwy = cele przewodnika (TourSteps.Dashboard)
+        _page.Children.Add(top);
         _page.Children.Add(ProfileRow(prof));
         _page.Children.Add(Kit.Section("Performance — all sessions"));
         _page.Children.Add(PerformanceRow(_allStats!));
         _page.Children.Add(Kit.Section("Activity"));
-        _page.Children.Add(ActivityRow(prof, _allStats!));
-        _page.Children.Add(Kit.Section("Sessions — click a row to expand"));
-        _page.Children.Add(SessionsCard(lib));
+        var act = ActivityRow(prof, _allStats!); act.Name = "TourStatsBottom";
+        _page.Children.Add(act);
+        var sh = Kit.Section("Sessions — click a row to expand"); sh.Name = "TourSessionsTop";
+        _page.Children.Add(sh);
+        var sc = SessionsCard(lib); sc.Name = "TourSessionsBottom";
+        _page.Children.Add(sc);
     }
 
     // ───────────────────────── baner ─────────────────────────

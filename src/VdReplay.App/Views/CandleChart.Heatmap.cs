@@ -134,7 +134,7 @@ public sealed partial class CandleChart
 
     /// <summary>Napis przy kwotowaniach (bid/ask bez agresora): footprint, delta, CVD i power trades są wyłączone — jest włączone któreś z nich.</summary>
     internal const string QuotesNote = "No trade data · quotes feed (bid/ask, no aggressor)";
-    internal string? OrderFlowNote => _inst is { HasTradeData: false } && (_fps is { Enabled: true } || _ind is { Delta: true } or { Cvd: true } || _va?.Power.Any(x => x.Enabled) == true)
+    internal string? OrderFlowNote => _inst is { HasTradeData: false } && (_fps is { Enabled: true } || _ind is { Delta: true } or { Cvd: true } || _va?.PowerOn == true)
         ? QuotesNote + " — footprint, delta, CVD and power trades are off" : null;
 
     private void BuildHeat(HmKey key, HeatmapSettings hs, long now, long ivUs)

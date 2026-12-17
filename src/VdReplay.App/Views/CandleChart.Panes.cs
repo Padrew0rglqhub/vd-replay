@@ -143,14 +143,17 @@ public sealed partial class CandleChart
 
     private PaneData? Data(int first, int last)
     {
-        if (_ind is null || !_ind.Any || _inst is null || _m1.Length == 0 || _n == 0) return null;
+        if (_ind is null || !_ind.Any || _inst is null || (_m1.Length == 0 && !Tk) || _n == 0) return null;
+        var vt = Vt;
+        if (Tk && vt is null) return null;
         // History: słupki tylko od granicy (CVD i tak liczy się od początku swojej sesji, więc wartości się zgadzają)
         var hIdx = HistIndex(_ind.History);
         if (last < hIdx) return null;
         var from = Math.Max(hIdx, _ind.CvdMa && _ind.Cvd ? Math.Max(0, first - _ind.CvdMaPeriod - 1) : first);
-        var key = $"{from}|{last}|{_n}|{_c[from].Time}|{_engine?.CursorUs ?? 0}|{_ind.Reset}|{hIdx}|{_ind.CvdMa}|{_ind.CvdMaPeriod}|{_iv}|{_mode}|{_m1.Length}|{_firstTick}";
+        var key = $"{from}|{last}|{_n}|{_c[from].Time}|{_engine?.CursorUs ?? 0}|{_ind.Reset}|{hIdx}|{_ind.CvdMa}|{_ind.CvdMaPeriod}|{_iv}|{_mode}|{_m1.Length}|{_firstTick}|{vt?.Count ?? 0}";
         if (key == _pdKey && _pd is not null) return _pd;
-        var (d, c) = DeltaSeries.Compute(_c, from, last, _m1, _firstTick, _iv, _mode, _inst, _ind.Reset, _engine, _c[hIdx].Time);
+        var (d, c) = vt is not null ? DeltaSeries.ComputeTick(_c, from, last, vt, _inst, _ind.Reset, hIdx)
+                                    : DeltaSeries.Compute(_c, from, last, _m1, _firstTick, _iv, _mode, _inst, _ind.Reset, _engine, _c[hIdx].Time);
         _pd = new PaneData { From = from, D = d, C = c, Ma = _ind.CvdMa && _ind.Cvd ? DeltaSeries.Sma(c, _ind.CvdMaPeriod) : [] };
         _pdKey = key;
         return _pd;

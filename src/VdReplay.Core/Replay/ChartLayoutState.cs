@@ -9,7 +9,7 @@ public sealed class ChartSpec
 {
     /// <summary>Stałe Id panelu wykresu w układzie (okna obszaru roboczego wskazują panele po Id); 0 = nadawane przy normalizacji.</summary>
     public int Id { get; set; }
-    public string Symbol { get; set; } = "NQ";
+    public string Symbol { get; set; } = "MNQ";
     public string Interval { get; set; } = "5m";
     public string Mode { get; set; } = "ETH";
     /// <summary>true = wykres w osobnym oknie (geometria niżej); false = w głównym oknie, w slocie <see cref="Slot"/>.</summary>
@@ -116,7 +116,7 @@ public sealed class ChartLayoutState
     /// Naprawia stan z pliku: nieznany układ → "1", brak wykresów → jeden domyślny, nieznane symbole/interwały → NQ/5m, sloty poza układem lub
     /// zdublowane dostają wolne miejsce (a gdy brakuje — układ rośnie), co najmniej jeden wykres w głównym oknie.
     /// </summary>
-    public void Normalize(string defaultSymbol = "NQ", string defaultInterval = "5m", string defaultMode = "ETH")
+    public void Normalize(string defaultSymbol = "MNQ", string defaultInterval = "5m", string defaultMode = "ETH")
     {
         Layout = ChartLayouts.Normalize(Layout);
         Charts ??= [];

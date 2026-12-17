@@ -61,6 +61,7 @@ public sealed partial class ReplayViewModel : ObservableBase
         }
         _ws.Changed += OnWorkspaceChanged;
         _ws.TickProvider = ui => _stores.TryGetValue(ui, out var st) ? st : null;
+        _ws.EngineBusy = () => IsBusy;
         _ws.ActiveChanged += () => { if (_clock is not null) _clock.Lead = ActiveEngine; };
         _ws.ChartAdded += OnChartAdded;
         _ws.ChartRemoved += OnChartRemoved;
@@ -191,6 +192,10 @@ public sealed partial class ReplayViewModel : ObservableBase
         var svc = _svc;
         ShowDialog(new NewSessionDialog(NewSessionContext(ui => svc.TradingDays(Instrument.ByUiName(ui)))));
     }
+
+    /// <summary>Dni z danymi instrumentu (pusto = brak instrumentu albo danych) — przewodnik szuka dnia demo BTC.</summary>
+    internal SortedSet<DateOnly> DaysOf(string symbol) =>
+        _svc is not null && Instrument.Find(symbol) is { } inst ? _svc.TradingDays(inst) : [];
 
     /// <summary>Otoczenie okna Nowa sesja (zrzuty podają własne dni).</summary>
     internal NewSessionContext NewSessionContext(Func<string, SortedSet<DateOnly>> days) => new()
@@ -361,6 +366,19 @@ public sealed partial class ReplayViewModel : ObservableBase
         Activate(info, cursor, engines);
     }
 
+    /// <summary>Zrzuty/pomiary: jeden krok świecy wstecz synchronicznie (z wczytaniem brakujących dni ticków).</summary>
+    internal void StepBackForSnapshot()
+    {
+        if (_clock is null || ActiveEngine is not { } active) return;
+        for (var i = 0; i < 1000; i++)
+        {
+            var r = _clock.StepBack(active, BackFloorUs);
+            if (r.Status != AdvanceStatus.Waiting) break;
+            r.LoadPending();
+        }
+        AfterAdvance();
+    }
+
     /// <summary>Zrzuty: kursor do <paramref name="targetUs"/> (do przodu albo cofnięcie) synchronicznie, z wczytaniem dni ticków.</summary>
     internal void MoveForSnapshot(long targetUs)
     {
@@ -378,7 +396,8 @@ public sealed partial class ReplayViewModel : ObservableBase
     {
         if (!_stores.TryGetValue(inst.UiName, out var store))
         {
-            _stores[inst.UiName] = store = new TickDayStore(_svc!.ArchiveRoot, inst) { OnError = (day, ex) => CrashLog.Write("Prefetch ticks " + day, ex) };
+            _stores[inst.UiName] = store = _svc!.TickStore(inst);   // to samo źródło ticków co podgląd świec V/T poza sesją
+            store.OnError = (day, ex) => CrashLog.Write("Prefetch ticks " + day, ex);
             // footprint korzysta z ticków już wczytanych przez replay (bez drugiego czytania pliku)
             var s = store;
             _svc.Footprints(inst).TickSource = day => s.TryGet(day, out var t) ? t : null;
@@ -389,7 +408,7 @@ public sealed partial class ReplayViewModel : ObservableBase
     private ReplayEngine CreateEngine(Instrument inst, ChartInterval iv, SessionMode mode, M1Bar[] m1, out TickDayStore store)
     {
         store = StoreFor(inst);
-        return new ReplayEngine(inst, m1, store, _svc!.FirstTickMinute(inst), iv, mode) { RthSkip = _rthSkip };
+        return new ReplayEngine(inst, m1, store, _svc!.FirstTickMinute(inst), iv, mode, _svc.VtCache) { RthSkip = _rthSkip };
     }
 
     private static AdvanceResult SeekBlocking(ReplayEngine e, ITickDayProvider store, long cursorUs)
@@ -672,6 +691,12 @@ public sealed partial class ReplayViewModel : ObservableBase
         await RunAsync(() => clock.StepBack(active, floor), heavy: false, rejected: "Start of the session - cannot go back further");
     }
 
+    /// <summary>Własne cele menu Jump (globalne, settings.json); brak zapisanej listy = gotowe przykłady.</summary>
+    internal IReadOnlyList<JumpTarget> JumpTargets => _settings?.JumpTargets ?? JumpTarget.Defaults();
+    /// <summary>Lista do edycji w oknie „Jump targets”: pierwsza edycja zapisuje przykłady jako własną listę.</summary>
+    internal List<JumpTarget> EditableJumpTargets() => _settings is null ? JumpTarget.Defaults() : _settings.JumpTargets ??= JumpTarget.Defaults();
+    internal void JumpTargetsChanged() => SettingsDirty?.Invoke();
+
     private async Task JumpAsync(string kind)
     {
         if (_clock is null || _busy || _ws.AnyRebuilding) return;
@@ -684,6 +709,15 @@ public sealed partial class ReplayViewModel : ObservableBase
             case "1h": target = t + 60 * 60_000_000L; break;
             case "rth": target = lead?.NextRthOpenUs(t) ?? t; break;
             case "day": target = ReplayEngine.NextTradingDayStartUs(t); break;
+            case var k when k.StartsWith("jt:", StringComparison.Ordinal):
+                {
+                    var list = JumpTargets;
+                    if (!int.TryParse(k.AsSpan(3), out var idx) || idx < 0 || idx >= list.Count) return;
+                    target = list[idx].NextUs(t);
+                    if (target == long.MinValue) return;
+                    if (target > _clock.Engines.Max(e => e.EndLimitUs)) { Notice = "That moment is after the end of the archive"; return; }
+                    break;
+                }
             case "date":
                 ShowDialog(new JumpDateDialog(t, _clock.Engines.Max(e => e.EndLimitUs), us => JumpToAsync(us)));
                 return;

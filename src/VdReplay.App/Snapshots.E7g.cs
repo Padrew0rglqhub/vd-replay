@@ -192,7 +192,7 @@ public static partial class Snapshots
         var n = Dlg(); n.LoadPreset("NQ London 03:00");
         Need7g(n.StartFrom == StartFrom.Exact && n.ExactTimeText == "03:00", "preset wczytany");
         n.CreateAsync().GetAwaiter().GetResult();
-        Need7g(created is { Symbol: "NQ" }, "Create session przekazuje żądanie");
+        Need7g(created is { Symbol: "MNQ" }, "Create session przekazuje żądanie");
     }
 
     /// <summary>Sesje demo z trade'ami: 6 nazwanych (z prop i starą bez historii) albo <paramref name="count"/> generowanych. Zwraca id w kolejności tworzenia.</summary>

@@ -42,6 +42,22 @@ public sealed class ChartDataService(string archiveRoot, string cacheDir)
         }
     }
 
+    private readonly Dictionary<string, Replay.TickDayStore> _tickStores = [];
+
+    /// <summary>Wspólne źródło ticków symbolu (replay i podgląd świec V/T czytają te same dni — jedno wczytanie pliku).</summary>
+    public Replay.TickDayStore TickStore(Instrument inst)
+    {
+        lock (_tickStores)
+        {
+            if (!_tickStores.TryGetValue(inst.DataName, out var s)) _tickStores[inst.DataName] = s = new Replay.TickDayStore(ArchiveRoot, inst);
+            return s;
+        }
+    }
+
+    private TickCandleDayCache? _vtCache;
+    /// <summary>Pamięć podręczna dni świec V/T (pamięć + <c>&lt;cache&gt;/vt</c> na dysku), wspólna dla wszystkich wykresów.</summary>
+    public TickCandleDayCache VtCache => _vtCache ??= new TickCandleDayCache(Path.Combine(CacheDir, "vt"));
+
     private readonly Dictionary<string, OrderFlow.FootprintStore> _footprints = [];
 
     /// <summary>Wspólny magazyn footprintu symbolu (dni liczone z ticków w tle) — wszystkie wykresy tego symbolu korzystają z jednego.</summary>

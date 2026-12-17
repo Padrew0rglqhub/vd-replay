@@ -27,7 +27,7 @@ public sealed record StatTrade(string Id, string Symbol, int Side, long EntryUs,
             double? r = rs.Count > 0 ? rs.Sum(x => x.R!.Value) : null;
             double? risk = f.InitialSl is { } sl && Math.Abs(f.Entry - sl) > 0 ? Math.Abs(f.Entry - sl) : null;
             double? m = mfe is not null && mfe.TryGetValue(g.Key, out var v) ? v : null;
-            var sym = string.IsNullOrEmpty(f.Underlying) ? f.Symbol : f.Underlying;
+            var sym = Instrument.Canonical(string.IsNullOrEmpty(f.Underlying) ? f.Symbol : f.Underlying);
             res.Add(new StatTrade(g.Key, sym, f.Side == "short" ? -1 : 1, f.EntryUs, rows.Max(x => x.ExitUs), rows.Sum(x => x.Pnl), r, f.Entry, risk, m, sessionId));
         }
         res.Sort((a, b) => a.ExitUs != b.ExitUs ? a.ExitUs.CompareTo(b.ExitUs) : string.CompareOrdinal(a.Id, b.Id));

@@ -45,8 +45,28 @@ public static partial class InstrumentCatalog
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,15}$")]
     private static partial Regex NameRx();
 
-    /// <summary>Nazwy zajęte przez instrumenty i kontrakty wbudowane.</summary>
-    public static readonly string[] Reserved = ["NQ", "MNQ", "ES", "MES", "MGC", "GC"];
+    /// <summary>Gotowe ustawienia znanych kontraktów CME — podstawiane przy imporcie folderu/pliku o tej nazwie (nazwy NIE są zastrzeżone).</summary>
+    private static readonly (string Name, string Desc, double Tick, double Pv, string Open, string Close)[] PresetList =
+    [
+        ("MNQ", "Micro E-mini Nasdaq-100 (CME)", 0.25, 2, "09:30", "16:00"),
+        ("NQ", "E-mini Nasdaq-100 (CME)", 0.25, 20, "09:30", "16:00"),
+        ("MES", "Micro E-mini S&P 500 (CME)", 0.25, 5, "09:30", "16:00"),
+        ("ES", "E-mini S&P 500 (CME)", 0.25, 50, "09:30", "16:00"),
+        ("MGC", "Micro Gold (COMEX)", 0.1, 10, "08:20", "13:30"),
+        ("GC", "Gold (COMEX)", 0.1, 100, "08:20", "13:30"),
+    ];
+
+    /// <summary>Nazwy z gotowymi ustawieniami.</summary>
+    public static IEnumerable<string> PresetNames => PresetList.Select(p => p.Name);
+
+    /// <summary>Nowa definicja z gotowymi ustawieniami dla znanej nazwy (MNQ, NQ, MES, ES, MGC, GC) albo null.</summary>
+    public static InstrumentDef? Preset(string? name)
+    {
+        foreach (var p in PresetList)
+            if (string.Equals(p.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase))
+                return new InstrumentDef { Name = p.Name, Description = p.Desc, TickSize = p.Tick, PointValue = p.Pv, RthOpen = p.Open, RthClose = p.Close, SessionTimeZone = "America/New_York" };
+        return null;
+    }
 
     public static string Dir(string dataDir) => Path.Combine(dataDir, Folder);
 
@@ -87,6 +107,9 @@ public static partial class InstrumentCatalog
     {
         var err = Validate(def);
         if (err is not null) return err;
+        // wbudowany z danymi w archiwum (MNQ/ES/MGC u Kacpra) — własny o tej nazwie by go przykrył pustym folderem
+        if (Instrument.Builtin.Any(b => Instrument.IsVisibleBuiltin(b) && (string.Equals(b.UiName, def.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(b.DataName, def.Name, StringComparison.OrdinalIgnoreCase))))
+            return $"name: '{def.Name}' is a built-in instrument with data in your archive";
         Directory.CreateDirectory(Dir(dataDir));
         var path = Path.Combine(Dir(dataDir), def.Name + ".json");
         var tmp = path + ".tmp";
@@ -109,7 +132,6 @@ public static partial class InstrumentCatalog
     public static string? Validate(InstrumentDef d)
     {
         if (string.IsNullOrWhiteSpace(d.Name) || !NameRx().IsMatch(d.Name)) return "name: 1-16 characters, letters, digits, '.', '_' or '-'";
-        if (Reserved.Any(r => string.Equals(r, d.Name, StringComparison.OrdinalIgnoreCase))) return $"name: '{d.Name}' is a built-in instrument";
         if (!(d.TickSize > 0) || double.IsInfinity(d.TickSize)) return "tickSize must be > 0";
         if (!(d.PointValue > 0) || double.IsInfinity(d.PointValue)) return "pointValue must be > 0";
         if (d.Commission < 0 || double.IsNaN(d.Commission)) return "commission must be >= 0";

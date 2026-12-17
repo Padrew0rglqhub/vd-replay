@@ -7,7 +7,7 @@ public static class SymbolCatalog
 {
     public static IReadOnlyList<SymbolItem> Default { get; } =
     [
-        new("NQ", "Nasdaq 100 futures (MNQ)"),
+        new("MNQ", "Micro E-mini Nasdaq 100 futures"),
         new("ES", "S&P 500 futures (MES)"),
         new("MGC", "Micro Gold futures"),
     ];

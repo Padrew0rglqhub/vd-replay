@@ -18,7 +18,7 @@ public sealed class VaSettingsView : UserControl
         new("Step profile", ["Step profile #1", "Step profile #2", "Step profile #3", "Step profile #4", "Step profile #5"]),
         new("Left profile"), new("Right profile"), new("Time statistics"), new("Time histogram"),
         new("VWAP", ["VWAP #1", "VWAP #2", "VWAP #3", "VWAP #4", "VWAP #5"]),
-        new("Big trades", ["Big trades #1", "Big trades #2", "Big trades #3", "Big trades #4", "Big trades #5"]),
+        new("Big trades", [VaSettingsNav.PresetsGroup, "Big trades #1", "Big trades #2", "Big trades #3", "Big trades #4", "Big trades #5"]),
     ];
 
     private readonly ChartViewModel _vm;
@@ -88,7 +88,7 @@ public sealed class VaSettingsView : UserControl
         // History jest globalne (wspólne obiekty wszystkich wykresów) — VaChanged woła HistoryTouched, więc odświeżają się też inne wykresy i zapis
         var k = new SettingsKit(p, () => { _vm.FootprintChanged(); _vm.VaChanged(); _vm.IndicatorsChanged(); });
         k.Building = true;
-        k.Title("View");
+        k.Title("View", _vm.IsTickChart ? "On volume/tick charts profiles, VWAP, time statistics and the histogram are built from the candles loaded in the chart; the tape and TPO are not available." : "Changes apply at once to this chart.");
         k.Section("Toolbar");
         k.SwitchRow("Show toolbar", () => _vm.VaToolbar, v => _vm.SetVaToolbar(v));
         k.Note("The toolbar only controls the tools; a tool that is on keeps working when the toolbar is hidden.");

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using VdReplay.Core.Charting;
 using VdReplay.Core.OrderFlow;
 
 namespace VdReplay.App.Views;
@@ -56,10 +57,11 @@ public sealed class VaToolSettingsView : UserControl
             case "Time statistics": TimeStats(); break;
             case "Time histogram": TimeHist(); break;
             case "Big trades": PowerQuick(); break;
+            case VaSettingsNav.PresetsGroup: PowerPresets(); break;
             case var g when g.StartsWith("Custom profile #") && int.TryParse(g["Custom profile #".Length..], out var cid) && V.CustomProfiles.FirstOrDefault(x => x.Id == cid) is { } cp:
                 CustomProfileFull(cp); break;
             default:
-                if (_group.StartsWith("Big trades #") && int.TryParse(_group[^1..], out var pi)) PowerFull(V.Power[pi - 1], pi);
+                if (_group.StartsWith("Big trades #") && int.TryParse(_group[^1..], out var pi)) PowerFull(PowerSet[pi - 1], pi);
                 else if (_group.StartsWith("VWAP #") && int.TryParse(_group[^1..], out var vi)) VwapFull(V.Vwaps[vi - 1], vi);
                 else if (_group.StartsWith("Step profile #") && int.TryParse(_group[^1..], out var si)) StepFull(V.Steps[si - 1], si);
                 else { _k.Title(_group); _k.Note("Not implemented yet."); }
@@ -193,15 +195,66 @@ public sealed class VaToolSettingsView : UserControl
     private void PowerQuick()
     {
         Title("Big trades");
+        PresetPicker();
         _k.SwitchRow("Show table", () => V.PowerTable, v => V.PowerTable = v);
+        if (PowerPresetStore.Enabled) _k.Row("Edit instances for", _k.Dropdown(PartChoices, () => _vm.PowerEditRth, v => { _vm.PowerEditRth = v; Rebuild(); }, 110));
         _k.Section("Instances");
-        var open = Math.Max(0, Array.FindIndex(V.Power, x => x.Enabled));
-        for (var i = 0; i < V.Power.Length; i++)
+        var set = PowerSet;
+        var open = Math.Max(0, Array.FindIndex(set, x => x.Enabled));
+        for (var i = 0; i < set.Length; i++)
         {
-            var s = V.Power[i];
+            var s = set[i];
             _k.Instance("#" + (i + 1), () => s.TotalVolume.ToString("N0", CultureInfo.InvariantCulture).Replace(',', ' ') + " in " + s.IntervalSec + " s", () => s.Enabled, v => s.Enabled = v, () => PowerBody(s), i == open);
         }
     }
+
+    private static readonly (PresetSession S, string L)[] PresetSessions = [(PresetSession.Any, "Any"), (PresetSession.Eth, "ETH (outside RTH)"), (PresetSession.Rth, "RTH")];
+    private static readonly (bool Rth, string L)[] PartChoices = [(false, "ETH"), (true, "RTH")];
+
+    /// <summary>Zestaw instancji #1-#5, który okienko edytuje: część ETH albo RTH (domyślnie ta, w której jest teraz ostatnia świeca); bez presetów zawsze jedyny zestaw.</summary>
+    private PowerTradeSettings[] PowerSet => PowerPresetStore.Enabled ? V.PowerFor(_vm.PowerEditRth) : V.Power;
+
+    /// <summary>Aktywne presety Big trades tego wykresu — osobno dla części ETH i RTH dnia, oba działają naraz; ręczny wybór trwa do zmiany instrumentu. Ustawienia niżej zapisują się do presetu wybranej części.</summary>
+    private void PresetPicker()
+    {
+        if (!PowerPresetStore.Enabled) return;
+        var book = PowerPresetStore.Book;
+        _k.Section("Presets in use");
+        _k.Row("ETH", _k.Dropdown(book.Presets.Select(p => (p, p.Name)), () => _vm.PowerPreset ?? book.Default, v => _vm.SelectPowerPreset(v, false), 170));
+        _k.Row("RTH", _k.Dropdown(book.Presets.Select(p => (p, p.Name)), () => _vm.PowerPresetRth ?? book.Default, v => _vm.SelectPowerPreset(v, true), 170));
+    }
+
+    /// <summary>Okno ustawień: lista presetów Big trades — nazwa, przypisanie (instrument, sesja), dodawanie i usuwanie.</summary>
+    private void PowerPresets()
+    {
+        Title("Big trades presets");
+        if (!PowerPresetStore.Enabled) { _k.Note("Presets are not available here."); return; }
+        var book = PowerPresetStore.Book;
+        PresetPicker();
+        _k.Section("Presets");
+        var instruments = new[] { ("", "Any") }.Concat(Instrument.All.Select(i => (i.UiName, i.UiName))).ToList();
+        foreach (var p in book.Presets.ToList())
+        {
+            _k.Fold(p.Name + (p.IsDefault ? " (default)" : ""), () =>
+            {
+                _k.Row("Name", _k.TextField(() => p.Name, v => { book.Rename(p, v); _vm.PowerPresetsEdited(); Rebuild(); }));
+                if (p.IsDefault) { _k.Note("Loaded when no other preset fits the chart. It cannot be deleted or assigned."); return; }
+                if (p.Instrument is { } cur && instruments.All(x => x.Item1 != cur)) instruments.Add((cur, cur));
+                _k.Row("Instrument", _k.Dropdown(instruments, () => p.Instrument ?? "", v => { p.Instrument = v.Length == 0 ? null : v; _vm.PowerPresetsEdited(); }, 130));
+                _k.Row("Session part", _k.Dropdown(PresetSessions.Select(x => (x.S, x.L)), () => p.Session, v => { p.Session = v; _vm.PowerPresetsEdited(); }, 110));
+                _k.Row("", _k.ActionButton("Delete preset", () => { book.Remove(p); _vm.PowerPresetsEdited(); Rebuild(); }));
+            }, open: ReferenceEquals(p, _vm.PowerPreset) || ReferenceEquals(p, _vm.PowerPresetRth));
+        }
+        _k.Row("", _k.ActionButton("Add preset (copy of the current settings)", () =>
+        {
+            var rth = _vm.PowerEditRth;
+            var p = book.Add("New preset", V, rth);
+            _vm.SelectPowerPreset(p, rth); _vm.PowerPresetsEdited(); Rebuild();
+        }));
+        _k.Note("Session part is the time of day of the trades: ETH = outside the instrument's regular hours (Asia, London), RTH = its regular hours. A chart uses two presets at once, one for each part, on the same chart. When a chart opens or its instrument changes, each part loads the best matching preset: instrument + that part, then instrument + Any, then any instrument + that part; if nothing fits, the default one. A preset with neither instrument nor session part is only for picking by hand. Picking a preset by hand holds until the instrument changes. Changes you make in the Big trades settings are saved into the preset of the part being edited (shared by all charts using it).");
+    }
+
+    private void Rebuild() => Dispatcher.BeginInvoke(new Action(Build));
 
     private Button PtColor(Func<string?> get, Action<string?> set, string defaultKey) => _k.ColorSwatch(get, set, () => 100, _ => { }, defaultKey, showOpacity: false);
 

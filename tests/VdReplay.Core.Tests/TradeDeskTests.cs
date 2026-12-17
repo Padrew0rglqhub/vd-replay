@@ -11,7 +11,7 @@ public class TradeDeskTests
     private static (SimBroker B, TradeDesk D) Desk(double price = 20000, double risk = 200)
     {
         var b = new SimBroker(Contracts.Get);
-        b.SetMark("NQ", price, 1000 * U);
+        b.SetMark("MNQ", price, 1000 * U);
         return (b, new TradeDesk(b, new TradeSettings { Risk = risk }));
     }
 
@@ -62,7 +62,7 @@ public class TradeDeskTests
         Assert.False(p.Active);                            // propozycja zdjęta
         Assert.Equal([(5, 20010.0), (5, 20020.0)], b.Trades.Select(t => (t.Qty, t.Tp!.Value)));
         Assert.All(b.Trades, t => Assert.Equal(19990, t.Sl));
-        b.OnTick("NQ", 1001 * U, 20010);
+        b.OnTick("MNQ", 1001 * U, 20010);
         Assert.Single(b.History);
         Assert.Equal(1, b.History[0].R!.Value, 9);
     }
@@ -104,7 +104,7 @@ public class TradeDeskTests
         p.AddTarget();
         d.Trade(p);                                          // 5 @ TP 20010, 5 @ TP 20020
         Assert.False(d.BreakEven("MNQ").Ok);                // cena jeszcze nie za wejściem
-        b.OnTick("NQ", 1001 * U, 20005);
+        b.OnTick("MNQ", 1001 * U, 20005);
         var r = d.ClosePart("MNQ", 0.25);
         Assert.Equal("Closed 2 of 10", r.Message);
         Assert.Equal(20020, b.History[0].Tp);
@@ -139,7 +139,7 @@ public class TradeDeskTests
         p.Start(Mnq, 1, 20000, stopTicks: 40, targetR: 1);
         p.AddTarget();
         d.Trade(p);
-        var lines = d.Lines("NQ", null);
+        var lines = d.Lines("MNQ", null);
         var sl = lines.Single(l => l.Kind == LevelKind.PositionSl);
         Assert.Equal(2, sl.Ids.Count);
         Assert.StartsWith("SL x10 @ 19990.00", sl.Text);
@@ -170,7 +170,7 @@ public class TradeDeskTests
         var p = new TradeProposal();
         p.Start(Mnq, 1, 20000, stopTicks: 40, targetR: 1);
         p.AddTarget(); p.AddTarget();
-        var box = Assert.Single(d.Boxes("NQ", p));
+        var box = Assert.Single(d.Boxes("MNQ", p));
         Assert.Equal(BoxKind.Proposal, box.Kind);
         Assert.Equal(0, box.StartUs);
         Assert.Equal(["1.0R", "2.0R", "3.0R"], box.Targets.Select(t => t.Text[^4..]));
@@ -179,7 +179,7 @@ public class TradeDeskTests
 
         Assert.True(d.Trade(p).Ok);
         Assert.Equal(3, b.Trades.Count);
-        box = Assert.Single(d.Boxes("NQ", null));                       // 3 trade'y z jednego TRADE = jedno pudełko
+        box = Assert.Single(d.Boxes("MNQ", null));                       // 3 trade'y z jednego TRADE = jedno pudełko
         Assert.Equal(BoxKind.Position, box.Kind);
         Assert.Equal(3, box.Targets.Count);
         Assert.Equal(3, box.Stops.Single().Ids.Count);                   // wspólny SL rusza wszystkie
@@ -187,8 +187,8 @@ public class TradeDeskTests
         Assert.Equal(b.Trades[0].EntryUs, box.StartUs);
         Assert.Equal(0, box.EndUs);
 
-        b.OnTick("NQ", 1001 * U, 20010);                                 // TP1
-        var boxes = d.Boxes("NQ", null);
+        b.OnTick("MNQ", 1001 * U, 20010);                                 // TP1
+        var boxes = d.Boxes("MNQ", null);
         Assert.Equal(2, Assert.Single(boxes, x => x.Kind == BoxKind.Position).Targets.Count);
         var closed = Assert.Single(boxes, x => x.Kind == BoxKind.Closed);
         Assert.Equal(1001 * U, closed.EndUs);
@@ -197,7 +197,7 @@ public class TradeDeskTests
         Assert.Empty(closed.Stops.SelectMany(x => x.Ids));                 // zamknięte = nieprzesuwalne
 
         b.Flatten("MNQ");
-        Assert.Single(d.Boxes("NQ", null));                              // całe TRADE = jedno zamknięte pudełko
+        Assert.Single(d.Boxes("MNQ", null));                              // całe TRADE = jedno zamknięte pudełko
         Assert.Empty(d.Boxes("ES", null));
     }
 
@@ -207,7 +207,7 @@ public class TradeDeskTests
         var (b, d) = Desk();
         b.PlaceOrder("MNQ", 1, OrderType.Limit, 2, 19990, sl: 19980, tp: 20010);
         b.PlaceOrder("MNQ", 1, OrderType.Limit, 1, 19990, sl: 19980, tp: 20020);
-        var box = Assert.Single(d.Boxes("NQ", null));
+        var box = Assert.Single(d.Boxes("MNQ", null));
         Assert.Equal(BoxKind.Order, box.Kind);
         Assert.True(box.Entry.Removable);
         Assert.Equal(2, box.Entry.Ids.Count);

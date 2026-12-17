@@ -41,7 +41,7 @@ internal sealed partial class PlatformSettingsView
         {
             case "General":
                 _s.TraderName = null; _s.StartWithLastSession = false; _s.StatsBeThreshold = 0;
-                _s.ConfirmClose = d.ConfirmClose; _s.RememberWindow = d.RememberWindow;
+                _s.ConfirmClose = d.ConfirmClose; _s.RememberWindow = d.RememberWindow; _s.CheckForUpdates = d.CheckForUpdates;
                 if (_s.ChartTimeZone is not null) _vm.Charts.SetTimeZone(null);
                 break;
             case "Replay":
@@ -105,6 +105,7 @@ internal sealed partial class PlatformSettingsView
         _k.Section("Behaviour");
         Row("Confirm before closing the app", "Only when a replay session is open", _k.Switch(() => _s.ConfirmClose, v => _s.ConfirmClose = v));
         Row("Remember window size and position", "Off: the app starts in a default window in the middle of the screen", _k.Switch(() => _s.RememberWindow, v => _s.RememberWindow = v));
+        Row("Check for updates on startup", "One background request to GitHub Releases when the app starts; shows a banner if a newer version exists", _k.Switch(() => _s.CheckForUpdates, v => _s.CheckForUpdates = v));
     }
 
     /// <summary>Strefa czasu: przycisk z bieżącą strefą, klik = to samo menu co dawniej w zębatce (popularne + Other).</summary>
@@ -283,9 +284,7 @@ internal sealed partial class PlatformSettingsView
     // ───────────────────────── About ─────────────────────────
     private void About()
     {
-        var asm = Assembly.GetEntryAssembly() ?? typeof(PlatformSettingsView).Assembly;
-        var ver = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? asm.GetName().Version?.ToString() ?? "?";
-        var plus = ver.IndexOf('+'); if (plus > 0) ver = ver[..plus];
+        var ver = UpdateNotifier.CurrentVersion();
         _k.Section("VD Replay");
         Row("Version", "Manual backtesting in replay · .NET " + Environment.Version, Value(ver));
         var data = DataHub.DataDir;

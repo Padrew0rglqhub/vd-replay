@@ -1,3 +1,4 @@
+using VdReplay.Core.Charting;
 using VdReplay.Core.Data;
 using VdReplay.Core.Trading.Prop;
 
@@ -354,7 +355,7 @@ public sealed partial class SimBroker
     /// <summary>Ustawia cenę bez dopasowania (np. ostatnia widoczna cena po otwarciu sesji).</summary>
     public void SetMark(string underlying, double price, long us)
     {
-        _marks[underlying] = (price, us);
+        _marks[Instrument.Canonical(underlying)] = (price, us);
         _clock = us;
     }
 
@@ -362,7 +363,7 @@ public sealed partial class SimBroker
     public void OnTick(string underlying, long us, double price)
     {
         var propChanged = _propRules is not null && PropBefore(us);
-        _marks[underlying] = (price, us);
+        _marks[Instrument.Canonical(underlying)] = (price, us);
         _clock = us;
         if (Trades.Count == 0 && Orders.Count == 0) { if (propChanged || (_propRules is not null && PropAfter(us))) Commit(us); return; }
         var changed = propChanged;
@@ -423,14 +424,14 @@ public sealed partial class SimBroker
             Execute(o, gap ? bar.Open : o.Price!.Value, t0, bar);
             changed = true;
         }
-        _marks[underlying] = (bar.Close, known);
+        _marks[Instrument.Canonical(underlying)] = (bar.Close, known);
         if (changed || (_propRules is not null && PropAfter(known))) Commit(known);
     }
 
     // ---- wnętrze ----
 
     private bool IsOn(string symbol, string underlying) =>
-        string.Equals(symbol, underlying, StringComparison.OrdinalIgnoreCase) || string.Equals(_spec(symbol).Underlying, underlying, StringComparison.OrdinalIgnoreCase);
+        string.Equals(symbol, underlying, StringComparison.OrdinalIgnoreCase) || string.Equals(_spec(symbol).Underlying, Instrument.Canonical(underlying), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Fill: najpierw zmniejsza trade'y przeciwnej strony (FIFO), reszta otwiera nowy trade.</summary>
     private void Execute(SimOrder o, double price, long us, M1Bar? bar)

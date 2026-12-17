@@ -43,7 +43,7 @@ internal sealed partial class GetDataView
         var fp = new StackPanel { Orientation = Orientation.Horizontal };
         fp.Children.Add(name); fp.Children.Add(pick); fp.Children.Add(pickDir);
         _k.Row("File", fp);
-        _k.Row("Instrument name", _k.TextField(() => _impName, v => _impName = v.Trim(), 150, 16));
+        _k.Row("Instrument name", _k.TextField(() => _impName, v => { _impName = v.Trim(); ApplyPreset(_impName); }, 150, 16));
         _k.Row("Time in the file", _k.Dropdown(new[] { ("UTC", "UTC"), ("America/New_York", "New York"), ("Europe/London", "London"), ("Europe/Berlin", "Frankfurt / Berlin"), ("Europe/Warsaw", "Warsaw") },
             () => _impZone, v => _impZone = v, 170));
 
@@ -77,10 +77,10 @@ internal sealed partial class GetDataView
         _k.Add(_impReport);
     }
 
-    /// <summary>Wybór pliku: nazwa instrumentu podpowiadana z nazwy pliku (albo z wykresu bez danych).</summary>
+    /// <summary>Wybór pliku: nazwa instrumentu podpowiadana z nazwy pliku.</summary>
     internal void SetImportFile(string path) => SetImportFiles([path]);
 
-    /// <summary>Wybór plików (jeden, kilka albo cały folder). Nazwa instrumentu: z wykresu bez danych, z nazwy pliku,
+    /// <summary>Wybór plików (jeden, kilka albo cały folder). Nazwa instrumentu: z nazwy pliku,
     /// a gdy pliki nazywają się datą (pliki dnia, np. 2024-07-31.parquet) — z nazwy folderu (np. tiki/MNQ → MNQ).</summary>
     internal void SetImportFiles(IReadOnlyList<string> paths)
     {
@@ -92,7 +92,8 @@ internal sealed partial class GetDataView
             var stem = Path.GetFileNameWithoutExtension(_impFile);
             var looksLikeDate = stem.Length >= 8 && stem.Count(char.IsDigit) >= 6;
             var guess = looksLikeDate ? Clean(Path.GetFileName(Path.GetDirectoryName(_impFile)) ?? stem) : Clean(stem);
-            _impName = Instrument.Find(FocusSymbol) is { IsUser: true } f ? f.UiName : guess;
+            _impName = guess;   // nazwa zawsze z plików (nazwa pliku albo folderu), nigdy z otwartego wykresu
+            ApplyPreset(_impName);
         }
         _k.Refresh();
     }
@@ -115,15 +116,24 @@ internal sealed partial class GetDataView
     /// <summary>Folder plików dnia instrumentu w &lt;data&gt; (null = jeszcze nie ma takiego instrumentu).</summary>
     private static string? ImportTargetDir(string name)
     {
-        var b = Instrument.Builtin.FirstOrDefault(x => string.Equals(x.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.DataName, name, StringComparison.OrdinalIgnoreCase));
+        var b = Instrument.Builtin.FirstOrDefault(x => Instrument.IsVisibleBuiltin(x) && (string.Equals(x.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(x.DataName, name, StringComparison.OrdinalIgnoreCase)));
         if (b is not null) return TickImport.BuiltinWritable(DataHub.DataDir, DataHub.ArchiveRoot) ? b.TickDir(DataHub.DataDir) : null;
         return Instrument.Find(name) is { IsUser: true } u ? u.TickDir(DataHub.DataDir) : null;
     }
 
-    /// <summary>Import pod nazwą wbudowanego instrumentu (NQ/MNQ, ES, MGC) — możliwy tylko bez osobnego archiwum CME.</summary>
+    /// <summary>Import pod nazwą wbudowanego instrumentu z danymi (MNQ, ES, MGC na liście) — dopisuje do niego tylko bez osobnego archiwum CME.</summary>
     private static bool ImportsIntoBuiltin(string name) =>
-        Instrument.Builtin.Any(b => string.Equals(b.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(b.DataName, name, StringComparison.OrdinalIgnoreCase))
+        Instrument.Builtin.Any(b => Instrument.IsVisibleBuiltin(b) && (string.Equals(b.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(b.DataName, name, StringComparison.OrdinalIgnoreCase)))
         && TickImport.BuiltinWritable(DataHub.DataDir, DataHub.ArchiveRoot);
+
+    /// <summary>Znana nazwa (MNQ, NQ, MES, ES, MGC, GC) → gotowe ustawienia w polach nowego instrumentu.</summary>
+    private void ApplyPreset(string name)
+    {
+        if (InstrumentCatalog.Preset(name) is not { } p) { _impDef.Description = null; return; }
+        _impDef.TickSize = p.TickSize; _impDef.PointValue = p.PointValue; _impDef.Currency = p.Currency;
+        _impDef.AllDay = false; _impDef.RthOpen = p.RthOpen; _impDef.RthClose = p.RthClose;
+        _impDef.Description = p.Description; _impDef.SessionTimeZone = p.SessionTimeZone;
+    }
 
     internal void SetImportName(string name) { _impName = name; _k.Refresh(); }
 
@@ -138,7 +148,7 @@ internal sealed partial class GetDataView
         {
             TickSize = _impDef.TickSize, PointValue = _impDef.PointValue, Currency = _impDef.Currency, Commission = _impDef.Commission,
             AllDay = _impDef.AllDay, RthOpen = _impDef.RthOpen, RthClose = _impDef.RthClose, SessionTimeZone = "America/New_York",
-            Source = "import:" + Path.GetFileName(file), Description = "Imported from " + (files.Length == 1 ? Path.GetFileName(file) : $"{files.Length} files in {Path.GetDirectoryName(file)}"),
+            Source = "import:" + Path.GetFileName(file), Description = _impDef.Description ?? "Imported from " + (files.Length == 1 ? Path.GetFileName(file) : $"{files.Length} files in {Path.GetDirectoryName(file)}"),
         };
         ImportReport r;
         try

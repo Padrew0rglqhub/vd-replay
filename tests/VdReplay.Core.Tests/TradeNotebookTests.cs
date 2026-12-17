@@ -14,12 +14,12 @@ public class TradeNotebookTests
     {
         var acc = new SimAccount { Commission = 0.5 };
         var b = new SimBroker(acc.Spec, acc.StartBalance);
-        b.SetMark("NQ", 20000, T0);
+        b.SetMark("MNQ", 20000, T0);
         b.PlaceOrder("MNQ", 1, OrderType.Market, 3, sl: 19990, tp: 20030);
         var id = b.Trades[0].Id;
-        b.OnTick("NQ", T0 + 60 * S, 20010); b.SetClock(T0 + 60 * S); b.CloseTrade(id, 1);
-        b.OnTick("NQ", T0 + 120 * S, 20020); b.SetClock(T0 + 120 * S); b.CloseTrade(id, 1);
-        b.OnTick("NQ", T0 + 180 * S, 20030);
+        b.OnTick("MNQ", T0 + 60 * S, 20010); b.SetClock(T0 + 60 * S); b.CloseTrade(id, 1);
+        b.OnTick("MNQ", T0 + 120 * S, 20020); b.SetClock(T0 + 120 * S); b.CloseTrade(id, 1);
+        b.OnTick("MNQ", T0 + 180 * S, 20030);
         return (acc, b);
     }
 

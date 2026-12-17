@@ -90,7 +90,9 @@ public static class TickImport
     {
         o ??= new();
         var r = new ImportReport { Instrument = name };
-        var builtin = Charting.Instrument.Builtin.FirstOrDefault(b => string.Equals(b.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(b.DataName, name, StringComparison.OrdinalIgnoreCase));
+        // wbudowany tylko, gdy jest na liście (ma dane w archiwum); inaczej nazwa MNQ/ES/MES/MGC… = zwykły instrument usera z gotowymi ustawieniami
+        var builtin = Charting.Instrument.Builtin.FirstOrDefault(b => Charting.Instrument.IsVisibleBuiltin(b)
+            && (string.Equals(b.UiName, name, StringComparison.OrdinalIgnoreCase) || string.Equals(b.DataName, name, StringComparison.OrdinalIgnoreCase)));
         if (builtin is not null && !BuiltinWritable(dataDir, archiveRoot))
         { r.Errors.Add($"'{name}' is a built-in instrument and reads your CME archive ({archiveRoot ?? "read only"}) — import into your own instrument name"); return r; }
         if (!File.Exists(source)) { r.Errors.Add($"file not found: {source}"); return r; }
@@ -109,6 +111,7 @@ public static class TickImport
         }
         else if (inst is null || !inst.IsUser)
         {
+            def ??= InstrumentCatalog.Preset(name);
             if (def is null) { r.Errors.Add($"unknown instrument '{name}' — give its tick size and point value (instrument definition)"); return r; }
             def.Name = name;
             if (string.IsNullOrWhiteSpace(def.DataKind)) def.DataKind = r.HasAggressor ? "trades" : "quotes";

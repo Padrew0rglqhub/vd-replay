@@ -145,6 +145,13 @@ public partial class FloatingReplayBar : UserControl
         Add("To next RTH open", "rth");
         Add("To next day (18:00 NY)", "day");
         menu.Items.Add(new Separator());
+        var targets = r.JumpTargets;
+        for (var i = 0; i < targets.Count; i++)
+            Add($"To {targets[i].Name} ({VdReplay.Core.OrderFlow.VaSessions.Hhmm(targets[i].StartMin)} {VdReplay.Core.Charting.MarketTime.LabelOf(VdReplay.Core.Charting.MarketTime.TryZone(targets[i].Zone) ?? TimeZoneInfo.Utc)})", "jt:" + i);
+        var edit = new MenuItem { Header = "Edit targets…" };
+        edit.Click += (_, _) => JumpTargetsWindow.Open(Window.GetWindow(this), r.EditableJumpTargets(), r.JumpTargetsChanged);
+        menu.Items.Add(edit);
+        menu.Items.Add(new Separator());
         Add("+15 min", "15m");
         Add("+1 h", "1h");
         OpenMenu(menu, JumpButton);

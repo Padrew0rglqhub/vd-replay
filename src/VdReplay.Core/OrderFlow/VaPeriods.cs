@@ -6,6 +6,8 @@ namespace VdReplay.Core.OrderFlow;
 public enum VaPeriod
 {
     Min15, Min30, Hour1, Today, Yesterday, CurrentWeek, PreviousWeek, CurrentMonth, PreviousMonth, FullChartRange, VisibleRange,
+    /// <summary>Dopisane na końcu: zapisy ustawień trzymają numer, więc stare wartości się nie przesuwają.</summary>
+    CurrentSession,
 }
 
 /// <summary>Jednostka okresu (Step profile, VWAP): Minutes … Years.</summary>
@@ -77,7 +79,7 @@ public static class VaPeriods
     {
         VaPeriod.Min15 => "15 minutes", VaPeriod.Min30 => "30 minutes", VaPeriod.Hour1 => "1 hour", VaPeriod.Today => "Today", VaPeriod.Yesterday => "Yesterday",
         VaPeriod.CurrentWeek => "Current week", VaPeriod.PreviousWeek => "Previous week", VaPeriod.CurrentMonth => "Current month", VaPeriod.PreviousMonth => "Previous month",
-        VaPeriod.FullChartRange => "Full chart range", _ => "Visible range",
+        VaPeriod.FullChartRange => "Full chart range", VaPeriod.CurrentSession => "Current session", _ => "Visible range",
     };
 
     /// <summary>
@@ -89,9 +91,9 @@ public static class VaPeriods
 
     /// <summary>
     /// Zakres czasu [from, to) okresu profilu bocznego. <paramref name="refSec"/> = <see cref="Reference"/> (ten sam dla Left i Right),
-    /// <paramref name="chartStart"/> = pierwsza świeca wykresu. <paramref name="visFrom"/>/<paramref name="visTo"/> (widoczny zakres) liczą się TYLKO dla <see cref="VaPeriod.VisibleRange"/>.
+    /// <paramref name="chartStart"/> = pierwsza świeca wykresu. <paramref name="visFrom"/>/<paramref name="visTo"/> (widoczny zakres) liczą się TYLKO dla <see cref="VaPeriod.VisibleRange"/>; <paramref name="sessionStart"/> (<see cref="VaSessions.CurrentSessionStart"/>) tylko dla <see cref="VaPeriod.CurrentSession"/>.
     /// </summary>
-    public static (long From, long To) Range(VaPeriod p, long refSec, long chartStart, long visFrom, long visTo)
+    public static (long From, long To) Range(VaPeriod p, long refSec, long chartStart, long visFrom, long visTo, long? sessionStart = null)
     {
         switch (p)
         {
@@ -110,6 +112,7 @@ public static class VaPeriods
             case VaPeriod.CurrentMonth: return (Start(refSec - 1, VaUnit.Months, 1), refSec);
             case VaPeriod.PreviousMonth: { var m = Start(refSec - 1, VaUnit.Months, 1); return (Start(m - 1, VaUnit.Months, 1), m); }
             case VaPeriod.FullChartRange: return (chartStart, refSec);
+            case VaPeriod.CurrentSession: return (sessionStart ?? Start(refSec - 1, VaUnit.Days, 1), refSec);
             default: return (visFrom, visTo);
         }
     }

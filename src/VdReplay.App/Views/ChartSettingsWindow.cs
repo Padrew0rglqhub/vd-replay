@@ -13,11 +13,13 @@ namespace VdReplay.App.Views;
 /// </summary>
 public sealed class ChartSettingsView : UserControl
 {
-    public static readonly string[] Groups = ["Candles", "Time separators", "Price levels"];
+    public static readonly string[] Groups = ["Candles", "Time separators", "Price levels", "Overlays"];
     private static readonly (LineKind, string)[] LineStyles = [(LineKind.Solid, "Solid"), (LineKind.Dash, "Dash"), (LineKind.Dot, "Dot"), (LineKind.DashDot, "Dash dot")];
     private static readonly (SessionZone, string)[] Zones = [(SessionZone.Poland, "Warsaw"), (SessionZone.NewYork, "New York"), (SessionZone.London, "London"), (SessionZone.Tokyo, "Tokyo")];
     private static readonly (LevelLabelFormat, string)[] LabelFormats =
         [(LevelLabelFormat.Label, "Label"), (LevelLabelFormat.LabelAndValue, "Label + value"), (LevelLabelFormat.Custom, "Custom"), (LevelLabelFormat.CustomAndValue, "Custom + value")];
+
+    private static readonly (ClockCorner, string)[] ClockCorners = [(ClockCorner.BottomRight, "Bottom right"), (ClockCorner.BottomLeft, "Bottom left"), (ClockCorner.TopRight, "Top right"), (ClockCorner.TopLeft, "Top left")];
 
     private readonly ChartViewModel _vm;
     private readonly ContentControl _body = new();
@@ -53,7 +55,7 @@ public sealed class ChartSettingsView : UserControl
     private void Select(string group, string? open = null)
     {
         foreach (var (k, v) in _nav) v.IsSelected = k == group;
-        _body.Content = group switch { "Price levels" => BuildLevels(open), "Candles" => BuildCandles(), _ => BuildSeparators(open) };
+        _body.Content = group switch { "Price levels" => BuildLevels(open), "Candles" => BuildCandles(), "Overlays" => BuildOverlays(), _ => BuildSeparators(open) };
     }
 
     private SettingsKit NewKit(out StackPanel p)
@@ -96,6 +98,25 @@ public sealed class ChartSettingsView : UserControl
         return p;
     }
 
+    /// <summary>Nakładki na wykresie: odliczanie do końca świecy przy cenie na osi.</summary>
+    private UIElement BuildOverlays()
+    {
+        var o = _vm.Options;
+        var k = NewKit(out var p);
+        k.Title("Overlays", "Extra labels drawn on the chart.");
+        k.SwitchRow("Candle countdown", () => o.CandleCountdown, v => o.CandleCountdown = v);
+        k.Note("Time left to the close of the current candle, under the price label on the price axis (mm:ss, hh:mm:ss for hour and day candles). It follows the replay time, not the system clock; the day candle and the last hour candles end at 17:00 New York (RTH: at the close of the session).");
+        k.Group("Replay clock", () => o.Clock.Enabled, v => o.Clock.Enabled = v, () =>
+        {
+            k.Row("Position", k.Dropdown(ClockCorners, () => o.Clock.Corner, v => o.Clock.Corner = v, 130));
+            k.Row("Time format", k.Segment(("24 h", () => o.Clock.Hour24, () => o.Clock.Hour24 = true), ("12 h", () => !o.Clock.Hour24, () => o.Clock.Hour24 = false)));
+            k.Row("Font size", k.Num(() => o.Clock.FontSize, v => o.Clock.FontSize = Math.Clamp(v, ChartClockSettings.MinFont, ChartClockSettings.MaxFont), "px", 62));
+        }, open: true);
+        k.Note("Replay clock: date and time of the replay, in the chart time zone (Settings → Chart time zone). Bottom corners sit above the time axis; top left sits under the indicator legend.");
+        k.Building = false;
+        return p;
+    }
+
     private UIElement BuildSeparators(string? open)
     {
         var o = _vm.Options;
@@ -112,9 +133,40 @@ public sealed class ChartSettingsView : UserControl
                 if (kind == SepKind.Session) SessionList(k, o);
             }, open: string.Equals(open, name, StringComparison.OrdinalIgnoreCase));
         }
+        CustomSeparatorList(k, o, open);
         k.Note("YEAR, MONTH, WEEK, HOUR and MINUTE follow the chart time zone (Settings → Chart time zone). DAY is the futures trading day (from 18:00 New York). SESSION marks the opens from the list (working days, summer time included). Lines closer than 6 px are hidden.");
         k.Building = false;
         return p;
+    }
+
+    private static readonly (string, DayOfWeek)[] WeekDays = [("Mon", DayOfWeek.Monday), ("Tue", DayOfWeek.Tuesday), ("Wed", DayOfWeek.Wednesday), ("Thu", DayOfWeek.Thursday), ("Fri", DayOfWeek.Friday), ("Sat", DayOfWeek.Saturday), ("Sun", DayOfWeek.Sunday)];
+
+    /// <summary>Własne separatory: pionowa linia o godzinie dnia w wybranej strefie i dniach tygodnia; nazwa = etykieta przy osi czasu. Rysowane na wykresach minutowych i godzinowych (na D ukryte).</summary>
+    private void CustomSeparatorList(SettingsKit k, ChartOptions o, string? open)
+    {
+        var list = o.CustomSeparators;
+        void Rebuild(string key) { _vm.ChartOptionsChanged(); Dispatcher.BeginInvoke(() => Select("Time separators", key)); }
+        k.Section("Custom separators");
+        foreach (var x in list)
+        {
+            var s = x;
+            var name = s.Name.Length == 0 ? "CUSTOM" : s.Name.ToUpperInvariant();
+            k.Group(name, () => s.Enabled, v => s.Enabled = v, () =>
+            {
+                k.Row("Name", k.TextField(() => s.Name, v => s.Name = v, 150, 24));
+                k.Row("Time", Inline(k.Time(() => s.StartMin, v => s.StartMin = v, "", 64), k.Dropdown(MarketTime.ZoneChoices(s.Zone), () => s.Zone, v => s.Zone = v, 150)));
+                LineRow(k, "Show separator line", () => s.Style, v => s.Style = v, () => s.Width, v => s.Width = v, () => s.Color, v => s.Color = v, "MutedBrush");
+                k.Row("Show label", Inline(k.Switch(() => s.ShowLabel, v => s.ShowLabel = v), Cap("Back"), k.ColorSwatch(() => s.LabelBack, v => s.LabelBack = v, () => 100, _ => { }, "LineStrongBrush", showOpacity: false),
+                    Cap("Text"), k.ColorSwatch(() => s.LabelText, v => s.LabelText = v, () => 100, _ => { }, "TextBrush", showOpacity: false)));
+                k.Row("Days", Inline([.. WeekDays.Select(d => (UIElement)k.Check(d.Item1, () => (s.Days & ZonedTimeOfDay.Bit(d.Item2)) != 0, v => s.Days = v ? s.Days | ZonedTimeOfDay.Bit(d.Item2) : s.Days & ~ZonedTimeOfDay.Bit(d.Item2)))]));
+                k.Row("", k.ActionButton("Remove", () => { list.Remove(s); Rebuild("CUSTOM"); }));
+            }, open: string.Equals(open, name, StringComparison.OrdinalIgnoreCase));
+        }
+        var add = k.ActionButton("Add separator", () => { list.Add(new CustomSeparator("Separator " + (list.Count + 1), 9 * 60 + 30, "America/New_York")); Rebuild("SEPARATOR " + list.Count); });
+        add.IsEnabled = list.Count < ChartOptions.MaxCustomSeparators;
+        add.Margin = new Thickness(0, 8, 0, 4);
+        k.Add(add);
+        k.Note("A line at a time of day in the chosen zone (summer time included), on the ticked days of that zone. Drawn on minute and hour charts, hidden on D. The name is the label near the time axis.");
     }
 
     /// <summary>Lista sesji separatora SESSION: włącz, nazwa (= etykieta), godzina otwarcia, strefa; usuń; „Add session”; „Defaults” przywraca Asia/London/New York.</summary>

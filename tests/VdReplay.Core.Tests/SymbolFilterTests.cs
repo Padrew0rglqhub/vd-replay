@@ -9,7 +9,7 @@ public class SymbolFilterTests
     [Fact]
     public void DefaultCatalog_HasNqEsMgc_WithoutPrices()
     {
-        Assert.Equal(["NQ", "ES", "MGC"], All.Select(s => s.Name));
+        Assert.Equal(["MNQ", "ES", "MGC"], All.Select(s => s.Name));
         Assert.All(All, s => Assert.Equal("—", s.Price));
     }
 
@@ -21,7 +21,7 @@ public class SymbolFilterTests
 
     [Fact]
     public void Query_IsCaseInsensitive_AndTrimmed() =>
-        Assert.Equal(["NQ"], SymbolFilter.Apply(All, "  nq ").Select(s => s.Name));
+        Assert.Equal(["MNQ"], SymbolFilter.Apply(All, "  nq ").Select(s => s.Name));
 
     [Fact]
     public void Query_MatchesDescription() =>

@@ -14,6 +14,37 @@ public class VaSessionTests
         Assert.Single(VaSessions.Windows(s, i, f, t, at, at + 1), w => w.From <= at && at < w.To);
 
     [Fact]
+    public void CurrentSession_Starts_At_Rth_Open_Or_Rth_Close_And_Skips_The_Weekend()
+    {
+        var nq = Instrument.Nq;
+        // wtorek 14.07.2026 (EDT): w RTH -> otwarcie RTH 13:30 UTC; po RTH -> zamknięcie 20:00 UTC; przed RTH -> wczorajsze zamknięcie
+        Assert.Equal(U(2026, 7, 14, 13, 30), VaSessions.CurrentSessionStart(nq, U(2026, 7, 14, 15)));
+        Assert.Equal(U(2026, 7, 14, 20), VaSessions.CurrentSessionStart(nq, U(2026, 7, 14, 22)));
+        Assert.Equal(U(2026, 7, 13, 20), VaSessions.CurrentSessionStart(nq, U(2026, 7, 14, 3)));
+        // poniedziałek rano i niedzielny wieczór -> piątkowe zamknięcie; zima: 21:00 UTC
+        Assert.Equal(U(2026, 7, 10, 20), VaSessions.CurrentSessionStart(nq, U(2026, 7, 13, 6)));
+        Assert.Equal(U(2026, 7, 10, 20), VaSessions.CurrentSessionStart(nq, U(2026, 7, 12, 23)));
+        Assert.Equal(U(2026, 1, 13, 14, 30), VaSessions.CurrentSessionStart(nq, U(2026, 1, 13, 15)));
+        // Range: okres CurrentSession bierze podany początek, bez niego spada na dzień handlowy
+        var r = U(2026, 7, 14, 15, 1);
+        Assert.Equal((U(2026, 7, 14, 13, 30), r), VaPeriods.Range(VaPeriod.CurrentSession, r, 0, 0, 0, U(2026, 7, 14, 13, 30)));
+        Assert.Equal((VaPeriods.Start(r - 1, VaUnit.Days, 1), r), VaPeriods.Range(VaPeriod.CurrentSession, r, 0, 0, 0));
+    }
+
+    [Fact]
+    public void Old_Saved_Periods_Still_Load_And_Current_Session_Round_Trips()
+    {
+        var s = JsonSerializer.Deserialize<SideProfileSettings>("{\"Periods\":[0,3,10]}")!;
+        s.Normalize();
+        Assert.Equal([VaPeriod.Min15, VaPeriod.Today, VaPeriod.VisibleRange], s.Periods);
+        s.Toggle(VaPeriod.CurrentSession);
+        var back = JsonSerializer.Deserialize<SideProfileSettings>(JsonSerializer.Serialize(s))!;
+        back.Normalize();
+        Assert.True(back.Has(VaPeriod.CurrentSession));
+        Assert.Equal(4, back.Periods.Count);
+    }
+
+    [Fact]
     public void Rth_Nq_Follows_Ny_Dst_And_The_Gap_Weeks()
     {
         // lato: 09:30-16:00 EDT = 13:30-20:00 UTC; zima: 14:30-21:00 UTC

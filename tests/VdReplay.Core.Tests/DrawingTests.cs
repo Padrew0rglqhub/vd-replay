@@ -219,27 +219,27 @@ public class DrawingTests
         Assert.Equal(1, DrawingGeometry.Targets(100, 50, 200, 0.25, 5, RiskUnit.Money, 10).Qty);   // za małe ryzyko: najmniej 1 kontrakt
         Assert.Equal(110, DrawingGeometry.DefaultTarget(100, 95, 2, 0.25), 9);
         Assert.Equal(90, DrawingGeometry.DefaultTarget(100, 105, 2, 0.25), 9);
-        Assert.Equal(5, Instrument.Nq.TickValue, 9); Assert.Equal(12.5, Instrument.Es.TickValue, 9); Assert.Equal(1, Instrument.Mgc.TickValue, 9);
+        Assert.Equal(0.5, Instrument.Nq.TickValue, 9); Assert.Equal(12.5, Instrument.Es.TickValue, 9); Assert.Equal(1, Instrument.Mgc.TickValue, 9);
     }
 
     // ───────────────────────── zapis ─────────────────────────
     [Fact]
     public void Layout_with_drawings_round_trips_and_shares_per_symbol()
     {
-        var st = ChartLayoutState.Single("NQ", "5m", "ETH");
-        st.Charts.Add(ChartSpec.Of("NQ", "1m", "ETH", 1));
+        var st = ChartLayoutState.Single("MNQ", "5m", "ETH");
+        st.Charts.Add(ChartSpec.Of("MNQ", "1m", "ETH", 1));
         st.Layout = "2h";
         st.Drawings = new DrawingSet();
         var fib = new DrawingObject { Id = 3, Tool = DrawingTools.FibRetracement, Points = [new(1000, 21000), new(4000, 21100.25)], Style = DrawingTools.FactoryStyle(DrawingTools.FibRetracement) };
         fib.Style.Levels![4].Color = Blue;
         fib.Style.Reverse = true;
-        st.Drawings.For("NQ").Add(fib);
-        st.Drawings.For("NQ").Add(new DrawingObject { Id = 4, Tool = DrawingTools.HLine, Points = [new(1000, 21050)], Style = new DrawingStyle { Color = ProfileColor.Format(245, 167, 66), Width = 2, Line = LineKind.Dash }, Locked = true });
+        st.Drawings.For("MNQ").Add(fib);
+        st.Drawings.For("MNQ").Add(new DrawingObject { Id = 4, Tool = DrawingTools.HLine, Points = [new(1000, 21050)], Style = new DrawingStyle { Color = ProfileColor.Format(245, 167, 66), Width = 2, Line = LineKind.Dash }, Locked = true });
         st.Drawings.For("ES").Add(new DrawingObject { Id = 5, Tool = DrawingTools.PriceTargets, Points = [new(1, 5000), new(9, 4990), new(9, 5020)], Style = DrawingTools.FactoryStyle(DrawingTools.PriceTargets) });
         var json = JsonSerializer.Serialize(st);
         var back = JsonSerializer.Deserialize<ChartLayoutState>(json)!;
         back.Normalize();
-        var nq = back.Drawings!.For("NQ");
+        var nq = back.Drawings!.For("MNQ");
         Assert.Equal(2, nq.Count);
         Assert.Equal(fib.Points, nq[0].Points);
         Assert.True(nq[0].Style.Reverse);
@@ -248,8 +248,8 @@ public class DrawingTests
         Assert.Equal(3, back.Drawings.For("ES")[0].Points.Count);
         Assert.Equal(6, back.Drawings.NextId());
         var clone = back.Clone();
-        clone.Drawings!.For("NQ")[0].Points[0] = new DrawPoint(0, 0);
-        Assert.NotEqual(clone.Drawings.For("NQ")[0].Points[0], back.Drawings.For("NQ")[0].Points[0]);   // głęboka kopia
+        clone.Drawings!.For("MNQ")[0].Points[0] = new DrawPoint(0, 0);
+        Assert.NotEqual(clone.Drawings.For("MNQ")[0].Points[0], back.Drawings.For("MNQ")[0].Points[0]);   // głęboka kopia
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class DrawingTests
         Assert.False(old.Charts[0].DrawingsHidden);
 
         var bad = new DrawingSet();
-        bad.For("NQ").AddRange([
+        bad.For("MNQ").AddRange([
             new DrawingObject { Id = 1, Tool = "nonexistent", Points = [new(1, 1)] },
             new DrawingObject { Id = 2, Tool = DrawingTools.Line, Points = [new(1, 1)] },                    // za mało punktów
             new DrawingObject { Id = 3, Tool = DrawingTools.Ruler, Points = [new(1, 1), new(2, 2)] },        // tymczasowy: nie zapisujemy
@@ -270,7 +270,7 @@ public class DrawingTests
             new DrawingObject { Id = 9, Tool = DrawingTools.Text, Points = [new(1, 1)] },                    // zdublowane Id dostaje nowe
         ]);
         bad.Normalize();
-        var l = bad.For("NQ");
+        var l = bad.For("MNQ");
         Assert.Equal(2, l.Count);
         Assert.Equal(6, l[0].Style.Width);
         Assert.Null(l[0].Style.Color);
@@ -285,7 +285,7 @@ public class DrawingTests
         var st = JsonSerializer.Deserialize<ChartLayoutState>(json)!;
         var c = st.Clone();
         c.Normalize();
-        var nq = c.Drawings!.For("NQ");
+        var nq = c.Drawings!.For("MNQ");
         Assert.Single(nq);
         Assert.Equal(DrawingTools.DefaultFibLevels().Count, nq[0].Style.Levels!.Count);
     }
@@ -317,9 +317,9 @@ public class DrawingTests
     [Fact]
     public void Pane_drawings_round_trip_with_their_window_and_bad_panes_are_dropped()
     {
-        var st = ChartLayoutState.Single("NQ", "5m", "ETH");
+        var st = ChartLayoutState.Single("MNQ", "5m", "ETH");
         st.Drawings = new DrawingSet();
-        st.Drawings.For("NQ").AddRange([
+        st.Drawings.For("MNQ").AddRange([
             new DrawingObject { Id = 1, Tool = DrawingTools.HLine, Pane = IndicatorRegistry.Cvd, Points = [new(1000, -1250)], Style = DrawingTools.FactoryStyle(DrawingTools.HLine) },
             new DrawingObject { Id = 2, Tool = DrawingTools.Rect, Pane = IndicatorRegistry.Delta, Points = [new(1000, 300), new(4000, -120)], Style = DrawingTools.FactoryStyle(DrawingTools.Rect) },
             new DrawingObject { Id = 3, Tool = DrawingTools.Line, Points = [new(1000, 21000), new(4000, 21010)] },
@@ -329,16 +329,16 @@ public class DrawingTests
         ]);
         var back = JsonSerializer.Deserialize<ChartLayoutState>(JsonSerializer.Serialize(st))!;
         back.Normalize();
-        var nq = back.Drawings!.For("NQ");
+        var nq = back.Drawings!.For("MNQ");
         Assert.Equal([1, 2, 3], nq.Select(d => d.Id));
         Assert.Equal(IndicatorRegistry.Cvd, nq[0].Pane); Assert.Equal(-1250, nq[0].Points[0].P);
         Assert.Equal(IndicatorRegistry.Delta, nq[1].Pane);
         Assert.Null(nq[2].Pane);
-        Assert.Equal(IndicatorRegistry.Cvd, back.Clone().Drawings!.For("NQ")[0].Pane);
+        Assert.Equal(IndicatorRegistry.Cvd, back.Clone().Drawings!.For("MNQ")[0].Pane);
         // stary zapis bez pola okna = główny wykres
         var old = JsonSerializer.Deserialize<DrawingSet>("{\"BySymbol\":{\"NQ\":[{\"Id\":1,\"Tool\":\"hline\",\"Points\":[{\"T\":60,\"P\":1}]}]}}")!;
         old.Normalize();
-        Assert.Null(old.For("NQ")[0].Pane);
+        Assert.Null(old.For("MNQ")[0].Pane);
     }
 
     [Fact]
@@ -535,15 +535,15 @@ public class DrawingTests
         arc.Style.FullArc = true;
         var hs = new DrawingObject { Id = 4, Tool = DrawingTools.HeadShoulders, Points = [.. Enumerable.Range(0, 7).Select(i => new DrawPoint(i * 60, i % 2))], Style = DrawingTools.FactoryStyle(DrawingTools.HeadShoulders) };
         var ext = new DrawingObject { Id = 5, Tool = DrawingTools.FibExtension, Points = [new(1, 1), new(2, 3), new(3, 2)], Style = new DrawingStyle() };   // styl z pliku bez poziomów
-        set.For("NQ").AddRange([box, fan, arc, hs, ext]);
-        set.For("NQ").AddRange([
+        set.For("MNQ").AddRange([box, fan, arc, hs, ext]);
+        set.For("MNQ").AddRange([
             new DrawingObject { Id = 10, Tool = "pocline", Points = [new(1, 1)] },                                         // usunięte narzędzie
             new DrawingObject { Id = 11, Tool = DrawingTools.Gartley, Points = [new(1, 1), new(2, 2), new(3, 1), new(4, 2)] }, // Gartley ma 5
         ]);
-        var json = JsonSerializer.Serialize(new ChartLayoutState { Layout = "1", Charts = [ChartSpec.Of("NQ", "5m", "ETH", 0)], Drawings = set });
+        var json = JsonSerializer.Serialize(new ChartLayoutState { Layout = "1", Charts = [ChartSpec.Of("MNQ", "5m", "ETH", 0)], Drawings = set });
         var back = JsonSerializer.Deserialize<ChartLayoutState>(json)!;
         back.Normalize();
-        var l = back.Drawings!.For("NQ");
+        var l = back.Drawings!.For("MNQ");
         Assert.Equal([1, 2, 3, 4, 5], l.Select(d => d.Id));
         Assert.False(l[0].Style.Levels2![2].On); Assert.Equal(7, l[0].Style.Levels!.Count);
         Assert.True(l[1].Style.Mirrored);
@@ -700,17 +700,17 @@ public class DrawingTests
         var note = new DrawingObject { Id = 5, Tool = DrawingTools.Note, Points = [new(7, 7)], Style = DrawingTools.FactoryStyle(DrawingTools.Note) };
         note.Style.AlwaysShowText = true; note.Style.Text = "two\nlines";
         var fixedText = new DrawingObject { Id = 6, Tool = DrawingTools.FixedText, Points = [new(250_000, 0.4)], Style = DrawingTools.FactoryStyle(DrawingTools.FixedText) };
-        set.For("NQ").AddRange([poly, brush, reg, ell, note, fixedText]);
-        set.For("NQ").AddRange([
+        set.For("MNQ").AddRange([poly, brush, reg, ell, note, fixedText]);
+        set.For("MNQ").AddRange([
             new DrawingObject { Id = 10, Tool = DrawingTools.Polygon, Points = [new(1, 1), new(2, 2)] },                       // wielokąt < 3 punktów
             new DrawingObject { Id = 11, Tool = DrawingTools.Brush, Points = [new(1, 1)] },                                    // pędzel z 1 punktem
             new DrawingObject { Id = 12, Tool = DrawingTools.Triangle, Points = [new(1, 1), new(2, 2), new(3, 3), new(4, 4)] }, // trójkąt ma 3
             new DrawingObject { Id = 13, Tool = DrawingTools.Regression, Pane = IndicatorRegistry.Delta, Points = [new(1, 1), new(2, 2)] }, // regresja w podoknie — nie
         ]);
-        var json = JsonSerializer.Serialize(new ChartLayoutState { Layout = "1", Charts = [ChartSpec.Of("NQ", "5m", "ETH", 0)], Drawings = set });
+        var json = JsonSerializer.Serialize(new ChartLayoutState { Layout = "1", Charts = [ChartSpec.Of("MNQ", "5m", "ETH", 0)], Drawings = set });
         var back = JsonSerializer.Deserialize<ChartLayoutState>(json)!;
         back.Normalize();
-        var l = back.Drawings!.For("NQ");
+        var l = back.Drawings!.For("MNQ");
         Assert.Equal([1, 2, 3, 4, 5, 6], l.Select(d => d.Id));
         Assert.Equal(5, l[0].Points.Count);
         Assert.Equal(50, l[1].Points.Count); Assert.Equal(IndicatorRegistry.Cvd, l[1].Pane); Assert.Equal(20, l[1].Style.Width);   // Marker: 20 px przeżywa (limit 40, nie 6)

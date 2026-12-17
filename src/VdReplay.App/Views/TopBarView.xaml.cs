@@ -39,6 +39,16 @@ public partial class TopBarView : UserControl
     /// <summary>Okno ustawień platformy (e7h) — ⚙ na pasku i dashboard → Platform settings.</summary>
     internal void OpenSettings(string? category = null) { if (Vm is { } vm) PlatformSettingsWindow.Open(Host, vm, category); }
 
+    /// <summary>Help → Show tour: przewodnik od początku (również gdy był już pokazany).</summary>
+    private void OnHelpClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = HelpButton, Placement = PlacementMode.Bottom };
+        var tour = new MenuItem { Header = "Show tour" };
+        tour.Click += (_, _) => (Host as MainWindow)?.StartTour();
+        menu.Items.Add(tour);
+        menu.IsOpen = true;
+    }
+
     private void OnGetDataClick(object sender, RoutedEventArgs e) => GetDataWindow.Open(Window.GetWindow(this), Vm?.Chart.Instrument.UiName);
 
     /// <summary>Menu strefy czasu wykresu (ustawienia → General → Chart time zone): popularne strefy + „Other”: wszystkie strefy systemu (podmenu).</summary>

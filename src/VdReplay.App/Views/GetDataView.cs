@@ -48,6 +48,7 @@ internal sealed partial class GetDataView : Border
         _k.Section("Instruments");
         _k.Add(_list);
         FillList();
+        BuildDemo();
         BuildDukascopy();
         BuildImport();
         _k.Section("Your own data format");
@@ -56,6 +57,7 @@ internal sealed partial class GetDataView : Border
         _k.Building = false;
     }
 
+    partial void BuildDemo();
     partial void BuildDukascopy();
     partial void BuildImport();
     partial void OnUnloaded();

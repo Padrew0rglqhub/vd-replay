@@ -100,7 +100,7 @@ public sealed partial class CandleChart
     private double Tick => _inst?.TickSize ?? 0.25;
 
     // ───────────────────────── współrzędne ─────────────────────────
-    private TimeAxis Axis => new(_c, _n, SpanSec);
+    private TimeAxis Axis => new(_c, _n, SpanSec, Tk);
     private double XOfIdx(double idx) => PlotW - (_right - idx) * _barW;
     private double IdxOfX(double x) => _right - (PlotW - x) / _barW;
     private Point ToScreen(DrawPoint p, DrSpace s) => new(XOfIdx(Axis.Index(p.T)), s.Y(p.P));

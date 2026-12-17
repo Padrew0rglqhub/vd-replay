@@ -118,7 +118,7 @@ public sealed partial class CandleChart
             var sel = cp.Id == _selProfile;
             dc.DrawRectangle(VaBrush("VaBrush", sel ? 0.07 : 0.025), new Pen(VaBrush("VaBrush", sel ? 0.8 : 0.3), 1), new Rect(Math.Floor(box.X) + 0.5, box.Y + 0.5, Math.Max(1, Math.Round(box.Width) - 1), Math.Max(1, box.Height - 1)));
 
-            var bar = _feed!.Range(cp.FromSec, cp.ToSec, _engine, out var pend);
+            var bar = RangeBar(cp.FromSec, cp.ToSec, out var pend);
             if (pend) _vaPending = true;
             if (bar is not null)
             {
@@ -158,6 +158,10 @@ public sealed partial class CandleChart
         }
     }
 
+    /// <summary>Domyślny prawy brzeg Custom VWAP: czasowe 30 świec dalej; V/T: po 30. świecy od kotwicy (albo po ostatniej).</summary>
+    private long RightDefault(int i) => Tk ? _c[Math.Min(_n - 1, i + 30)].Time + 1 : _c[i].Time + SpanSec * 30;
+    private long RightDefaultSpan(int i) => Tk ? RightDefault(Math.Min(i, _n - 1)) - _c[Math.Min(i, _n - 1)].Time : SpanSec * 30;
+
     private CustomVwap? SelectedVwap => _va?.CustomVwaps.FirstOrDefault(x => x.Id == _selVwap);
 
     private void RemoveSelectedVwap()
@@ -178,7 +182,7 @@ public sealed partial class CandleChart
             var i = Math.Clamp(IndexAtX(p.X), 0, _n - 1);
             if (_drawAnchor < 0) { _drawAnchor = i; InvalidateBase(); return true; }
             var a = Math.Min(_drawAnchor, i); var b = Math.Max(_drawAnchor, i);
-            var cp = new CustomProfile { Id = _va.NextId(), FromSec = _c[a].Time, ToSec = _c[b].Time + SpanSec };
+            var cp = new CustomProfile { Id = _va.NextId(), FromSec = _c[a].Time, ToSec = _c[b].Time + EdgeSec };
             _va.CustomProfiles.Add(cp); _selProfile = cp.Id; _selVwap = 0; _drawAnchor = -1;
             _drawDone?.Invoke(); _vaChanged?.Invoke();
             return true;
@@ -186,7 +190,7 @@ public sealed partial class CandleChart
         if (_drawMode == "vwap")
         {
             var i = Math.Clamp(IndexAtX(p.X), 0, _n - 1);
-            var cv = new CustomVwap { Id = _va.NextVwapId(), LeftSec = _c[i].Time, RightSec = _c[i].Time + SpanSec * 30 };
+            var cv = new CustomVwap { Id = _va.NextVwapId(), LeftSec = _c[i].Time, RightSec = RightDefault(i) };
             _va.CustomVwaps.Add(cv); _selVwap = cv.Id; _selProfile = 0;
             _drawDone?.Invoke(); _vaChanged?.Invoke();
             return true;
@@ -196,7 +200,7 @@ public sealed partial class CandleChart
         {
             if (!vh.Trash.IsEmpty && vh.Trash.Contains(p)) { RemoveSelectedVwap(); return true; }
             if (vh.Anch.Contains(p)) { sv.Custom = false; _vaChanged?.Invoke(); InvalidateBase(); return true; }
-            if (vh.Cust.Contains(p)) { sv.Custom = true; if (sv.RightSec <= sv.LeftSec) sv.RightSec = sv.LeftSec + SpanSec * 30; _vaChanged?.Invoke(); InvalidateBase(); return true; }
+            if (vh.Cust.Contains(p)) { sv.Custom = true; if (sv.RightSec <= sv.LeftSec) sv.RightSec = sv.LeftSec + RightDefaultSpan(LowerIndex(sv.LeftSec)); _vaChanged?.Invoke(); InvalidateBase(); return true; }
             if (Math.Abs(p.X - vh.XL) <= 5) { _dragEdge = 2; CaptureMouse(); if (e.ClickCount == 2) { _dragEdge = -1; ReleaseMouseCapture(); ObjectSettingsRequested?.Invoke("Custom VWAP #" + sv.Id, p); } return true; }
             if (vh.XR >= 0 && Math.Abs(p.X - vh.XR) <= 5) { _dragEdge = 3; CaptureMouse(); return true; }
         }
@@ -232,15 +236,15 @@ public sealed partial class CandleChart
         if (_dragEdge is 0 or 1 && SelectedProfile is { } sp)
         {
             var i = Math.Clamp(IndexAtX(p.X), 0, _n - 1);
-            if (_dragEdge == 0) sp.FromSec = Math.Min(_c[i].Time, sp.ToSec - SpanSec);
-            else sp.ToSec = Math.Max(_c[i].Time + SpanSec, sp.FromSec + SpanSec);
+            if (_dragEdge == 0) sp.FromSec = Math.Min(_c[i].Time, sp.ToSec - EdgeSec);
+            else sp.ToSec = Math.Max(_c[i].Time + EdgeSec, sp.FromSec + EdgeSec);
             return true;
         }
         if (_dragEdge >= 2 && SelectedVwap is { } dv)
         {
             var i = Math.Clamp(IndexAtX(p.X), 0, _n - 1);
-            if (_dragEdge == 2) { dv.LeftSec = _c[i].Time; if (dv.Custom && dv.RightSec <= dv.LeftSec) dv.RightSec = dv.LeftSec + SpanSec; }
-            else dv.RightSec = Math.Max(_c[i].Time + SpanSec, dv.LeftSec + SpanSec);
+            if (_dragEdge == 2) { dv.LeftSec = _c[i].Time; if (dv.Custom && dv.RightSec <= dv.LeftSec) dv.RightSec = dv.LeftSec + EdgeSec; }
+            else dv.RightSec = Math.Max(_c[i].Time + EdgeSec, dv.LeftSec + EdgeSec);
             return true;
         }
         if (_drawMode is not null) { Cursor = Cursors.Cross; return _drawAnchor >= 0; }

@@ -13,7 +13,7 @@ public static class CandleFlow
     public static (double[] Buy, double[] Sell)? Compute(Candle[] c, int count, M1Bar[] m1, long firstTickSec, ChartInterval iv, SessionMode mode, Instrument inst, ReplayEngine? engine)
     {
         count = Math.Min(count, c.Length);
-        if (count <= 0 || m1.Length == 0) return null;
+        if (count <= 0 || m1.Length == 0 || iv.IsTickBased) return null;
         var buy = new double[count]; var sell = new double[count];
         Array.Fill(buy, double.NaN); Array.Fill(sell, double.NaN);
         var loc = new CandleLocator(iv, mode, inst);

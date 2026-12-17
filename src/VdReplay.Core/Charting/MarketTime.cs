@@ -45,6 +45,14 @@ public static class MarketTime
         ("America/Chicago", "Chicago"), ("Asia/Tokyo", "Tokyo"), ("Australia/Sydney", "Sydney"), ("Etc/UTC", "UTC"),
     ];
 
+    /// <summary>Strefy do list wyboru (id IANA, nazwa): popularne bez „System” + strefa <paramref name="current"/>, jeśli jej nie ma na liście (np. z ręcznie poprawionego pliku).</summary>
+    public static (string Id, string Name)[] ZoneChoices(string? current)
+    {
+        var l = Popular.Where(p => p.Id is not null).Select(p => (p.Id!, p.Name)).ToList();
+        if (!string.IsNullOrEmpty(current) && l.All(p => p.Item1 != current)) l.Add((current, current));
+        return [.. l];
+    }
+
     /// <summary>Krótki napis strefy do UI („Warsaw”, „New York”, „UTC”, „UTC+05:30”…).</summary>
     public static string LabelOf(TimeZoneInfo tz)
     {

@@ -18,14 +18,19 @@ public sealed partial class CandleChart
     /// <summary>Pomiary/testy: ile ticków przeskanowały wykrywania Big trades od początku (nie rośnie przy samym przewijaniu w obrębie godziny).</summary>
     internal long PowerTicksScanned => _ptScannedEvicted + _ptScans.Values.Sum(x => (long)x.Scanned);
 
-    private PowerTrades.Scan PowerScanFor(int k, string day, long anchorSec, PowerTradeSettings s, VdReplay.Core.Data.TickDay td, long dayStart)
+    /// <summary>
+    /// Skan instancji <paramref name="k"/> dla jednej doby. <paramref name="sRth"/> = ustawienia części RTH (null = bez podziału dnia na części; wtedy wszystko liczą ustawienia <paramref name="s"/>);
+    /// podział po czasie (okna RTH instrumentu) liczy się raz przy zakładaniu skanu, nie per transakcję.
+    /// </summary>
+    private PowerTrades.Scan PowerScanFor(int k, string day, long anchorSec, PowerTradeSettings s, PowerTradeSettings? sRth, bool ethOff, bool rthOff, VdReplay.Core.Data.TickDay td, long dayStart)
     {
         var key = (k, day, anchorSec);
-        if (_ptScans.TryGetValue(key, out var sc) && sc.Sig == s.Signature() && ReferenceEquals(sc.Td, td)) return sc;
+        if (_ptScans.TryGetValue(key, out var sc) && sc.Sig == PowerTrades.SigOf(s, sRth, ethOff, rthOff) && ReferenceEquals(sc.Td, td)) return sc;
         if (_ptScans.Count > 64) { _ptScannedEvicted += _ptScans.Values.Sum(x => (long)x.Scanned); _ptScans.Clear(); }
         if (sc is not null) _ptScannedEvicted += sc.Scanned;
-        IReadOnlyList<(long From, long To)>? windows = s.StepSessionOrNull is { } ss ? VaSessions.Windows(ss, _inst!, s.CustomFromMin, s.CustomToMin, dayStart - 86400, dayStart + 2 * 86400) : null;
-        return _ptScans[key] = new PowerTrades.Scan(td, anchorSec * 1_000_000L, windows);
+        IReadOnlyList<(long From, long To)>? Win(PowerTradeSettings x) => x.StepSessionOrNull is { } ss ? VaSessions.Windows(ss, _inst!, x.CustomFromMin, x.CustomToMin, dayStart - 86400, dayStart + 2 * 86400) : null;
+        var parts = sRth is null ? null : VaSessions.Windows(StepSession.Rth, _inst!, 0, 0, dayStart - 86400, dayStart + 2 * 86400);
+        return _ptScans[key] = new PowerTrades.Scan(td, anchorSec * 1_000_000L, Win(s), parts, sRth is null ? null : Win(sRth)) { EthOff = ethOff, RthOff = rthOff };
     }
 
     /// <summary>Strefy wykryte w ostatniej klatce (instancja 1..5, strefa) — czyta je tabela Big trades.</summary>
@@ -71,15 +76,23 @@ public sealed partial class CandleChart
     private void DrawPowerTrades(DrawingContext dc, double pw, double ph, double lo, double hi, int first, int last)
     {
         _ptZones.Clear(); _ptHits.Clear(); _ptHovDrawn = -1; PowerTooWide = false; PowerHoverIndex = -1; PowerHoverLines = [];
-        if (_va is null || _feed is null || _inst is null || !_inst.HasTradeData || !_va.Power.Any(x => x.Enabled)) return;
+        if (_va is null || _feed is null || _inst is null || !_inst.HasTradeData || !_va.PowerOn) return;
         var tPd = Now();
+        var vt = Vt;
+        if (Tk && vt is null) return;
         long visFrom = _c[first].Time, visTo = _c[last].Time + SpanSec;
+        if (vt is not null)
+        {
+            // V/T: okno od otwarcia pierwszej widocznej świecy do otwarcia następnej (za ostatnią: czas jej ostatniej transakcji); strefy zależą tylko od czasu transakcji
+            visFrom = FloorSec(vt.OpenUs[first]);
+            visTo = last + 1 < vt.Count ? CeilSec(vt.OpenUs[last + 1]) : CeilSec(vt.CloseUs[last] + 1);
+        }
         // History każdej instancji: ticki tylko od jej granicy; zakres za szeroki (ponad 12 h) liczy się po przycięciu historią
         var fromK = new long[_va.Power.Length];
         var anyWide = false; var minFrom = long.MaxValue;
         for (var k = 0; k < fromK.Length; k++)
         {
-            if (!_va.Power[k].Enabled) continue;
+            if (!_va.Power[k].Enabled && _va.PowerRth?[k].Enabled != true) continue;
             fromK[k] = Math.Max(visFrom, HistBoundary(_va.Power[k].History));
             if (visTo - fromK[k] > PowerMaxSpanSec) { anyWide = true; fromK[k] = long.MaxValue; continue; }
             minFrom = Math.Min(minFrom, fromK[k]);
@@ -97,12 +110,16 @@ public sealed partial class CandleChart
             if (!store.TryGetTicks(day, out var td)) { store.PrefetchTicks(day); _vaPending = true; continue; }
             for (var k = 0; k < _va.Power.Length; k++)
             {
-                var s = _va.Power[k];
-                if (!s.Enabled || fromK[k] == long.MaxValue) continue;
+                if (fromK[k] == long.MaxValue) continue;
+                var s = _va.Power[k]; var sR = _va.PowerRth?[k];
+                // dwie części dnia z osobnymi ustawieniami (ETH poza RTH, RTH); wykres RTH nie ma części ETH
+                var ethOff = !s.Enabled || (sR is not null && _mode == Core.Charting.SessionMode.Rth);
+                var rthOff = sR is not null && !sR.Enabled;
+                if (ethOff && (sR is null || rthOff)) continue;
                 // skan od pełnej godziny (nie od krawędzi widoku): wynik jest ten sam przy każdym przesunięciu, a kolejne klatki/replay dokładają tylko nowe ticki
                 var anchor = Math.Max(dayStart, fromK[k] / 3600 * 3600);
-                var sc = PowerScanFor(k, day, anchor, s, td, dayStart);
-                PowerTrades.Advance(sc, toUs, s, tick0, _ptMemo);
+                var sc = PowerScanFor(k, day, anchor, s, sR, ethOff, rthOff, td, dayStart);
+                PowerTrades.Advance(sc, toUs, s, tick0, _ptMemo, sR);
                 var fromUsK = fromK[k] * 1_000_000L;
                 foreach (var z in sc.Zones)
                     if (z.EndUs >= fromUsK && z.EndUs < toUs) _ptZones.Add((k + 1, z));
@@ -119,9 +136,9 @@ public sealed partial class CandleChart
         foreach (var (n2, z2) in _ptZones) { if (z2.Volume < vMins[n2]) vMins[n2] = z2.Volume; if (z2.Volume > vMaxs[n2]) vMaxs[n2] = z2.Volume; }
         foreach (var (n, z) in _ptZones)
         {
-            var s = _va.Power[n - 1];
+            var s = _va.PowerFor(z.Rth)[n - 1];
             var vMin = vMins[n]; var vMax = vMaxs[n];
-            var i0 = Math.Max(0, LowerIndex(z.StartUs / 1_000_000L + 1) - 1); var i1 = Math.Max(0, LowerIndex(z.EndUs / 1_000_000L + 1) - 1);
+            var i0 = Math.Max(0, PowerCandleAt(vt, z.StartUs)); var i1 = Math.Max(0, PowerCandleAt(vt, z.EndUs));
             if (i0 >= _n) continue; i1 = Math.Min(i1, _n - 1);
             var up = z.Buy >= z.Sell;
             if (s.Display == PtDisplay.Area)
@@ -134,7 +151,7 @@ public sealed partial class CandleChart
             }
             else
             {
-                var iMid = Math.Clamp(LowerIndex((z.StartUs + z.EndUs) / 2_000_000L + 1) - 1, 0, _n - 1);
+                var iMid = Math.Clamp(PowerCandleAt(vt, (z.StartUs + z.EndUs) / 2), 0, _n - 1);
                 var cx = XCenter(iMid); var cy = Y(z.MarkerPrice, lo, hi, ph);
                 var d = PowerMarker.Diameter(z.Volume, vMin, vMax, s.MinSizePx, s.MaxSizePx);
                 if (cx + d / 2 < 0 || cx - d / 2 > pw || cy + d / 2 < 0 || cy - d / 2 > ph) continue;
@@ -152,11 +169,17 @@ public sealed partial class CandleChart
         if (hov >= 0)
         {
             PowerHoverIndex = hov; var x = hits[hov];
-            PowerHoverLines = PowerMarker.TipLines(x.N, x.Z, _va.Power[x.N - 1]);
+            PowerHoverLines = PowerMarker.TipLines(x.N, x.Z, _va.PowerFor(x.Z.Rth)[x.N - 1]);
             // dymek rysuje warstwa nakładki (DrawPowerTip) — zmiana najechanego znacznika unieważnia rysunek, sam ruch w jego obrębie nie
         }
         ToolTicks[TP.PowerDraw] += Now() - tPw;
     }
+
+    private static long FloorSec(long us) => us / 1_000_000L;
+    private static long CeilSec(long us) => (us + 999_999L) / 1_000_000L;
+
+    /// <summary>Indeks świecy, w której leży chwila <paramref name="us"/> (µs): czasowa — ostatnia o czasie &lt;= chwila; V/T — wyszukiwanie binarne po czasach otwarcia świec.</summary>
+    private int PowerCandleAt(Core.Charting.TickCandleBuilder? vt, long us) => vt is not null ? Math.Min(vt.IndexAt(us), _n - 1) : LowerIndex(us / 1_000_000L + 1) - 1;
 
     private readonly Dictionary<(string, double, double, string?), Pen> _ptPens = [];
     private readonly Dictionary<(string, double, bool, string?), FormattedText> _ptTexts = [];
@@ -182,7 +205,7 @@ public sealed partial class CandleChart
 
     private void DrawPowerMarker(DrawingContext dc, PtHit x, bool hot, double pw)
     {
-        var s = _va!.Power[x.N - 1];
+        var s = _va!.PowerFor(x.Z.Rth)[x.N - 1];
         var key = x.Up ? "ImbBuyBrush" : "ImbSellBrush"; var hex = x.Up ? s.UpColor : s.DownColor;
         var op = PowerMarker.Opacity(s.Coloring, x.Z, x.VMax);
         var stroke = PtPen(key, hex, 0.9, 1);
@@ -264,7 +287,7 @@ public sealed partial class CandleChart
     /// <summary>Dymek nad znacznikiem: „#N” i wartości wybrane w Info content, w kolorze kierunku, na tle panelu.</summary>
     private void DrawPowerTip(DrawingContext dc, PtHit x, double pw, double ph)
     {
-        var s = _va!.Power[x.N - 1];
+        var s = _va!.PowerFor(x.Z.Rth)[x.N - 1];
         var key = x.Up ? "ImbBuyBrush" : "ImbSellBrush";
         var brush = ProfBrush(key, x.Up ? s.UpColor : s.DownColor, 1);
         var texts = PowerHoverLines.Select(l => Txt(l, 11, brush)).ToList();
@@ -283,13 +306,16 @@ public sealed partial class CandleChart
         if (_engine is null || _va is null) return;
         for (var k = 0; k < _va.Power.Length; k++)
         {
-            var s = _va.Power[k];
-            if (!s.Enabled) { _ptSeen[k] = 0; continue; }
-            if (s.SoundUpOn || s.SoundDownOn)
+            var s = _va.Power[k]; var sr = _va.PowerFor(true)[k];
+            if (!s.Enabled && !sr.Enabled) { _ptSeen[k] = 0; continue; }
+            if (s.SoundUpOn || s.SoundDownOn || sr.SoundUpOn || sr.SoundDownOn)
             {
                 var fresh = PowerMarker.NewForAlert(_ptZones.Where(q => q.N == k + 1).Select(q => q.Z), _ptSeen[k], _engine.Playing);
-                if (s.SoundUpOn && fresh.Any(z => z.Buy >= z.Sell)) PlayPower(s.SoundUpFile);
-                if (s.SoundDownOn && fresh.Any(z => z.Buy < z.Sell)) PlayPower(s.SoundDownFile);
+                // dźwięk wg ustawień części, do której należy strefa
+                var up = fresh.FirstOrDefault(z => z.Buy >= z.Sell && (z.Rth ? sr : s).SoundUpOn);
+                var down = fresh.FirstOrDefault(z => z.Buy < z.Sell && (z.Rth ? sr : s).SoundDownOn);
+                if (up is not null) PlayPower((up.Rth ? sr : s).SoundUpFile);
+                if (down is not null) PlayPower((down.Rth ? sr : s).SoundDownFile);
             }
             _ptSeen[k] = _engine.CursorUs;
         }

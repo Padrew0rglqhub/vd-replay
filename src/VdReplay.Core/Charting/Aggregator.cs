@@ -7,6 +7,7 @@ public static class Aggregator
 {
     public static Candle[] Aggregate(ReadOnlySpan<M1Bar> m1, ChartInterval iv, SessionMode mode, Instrument inst)
     {
+        if (iv.IsTickBased) return [];   // świece V/T powstają z ticków (TickCandleBuilder), nie z M1
         var cap = iv == ChartInterval.M1 ? m1.Length : Math.Max(16, m1.Length / Math.Max(1, iv.Minutes / 2));
         var b = new CandleBuilder(iv, mode, inst, cap);
         foreach (ref readonly var m in m1) b.Add(in m);

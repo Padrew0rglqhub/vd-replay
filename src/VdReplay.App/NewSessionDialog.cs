@@ -50,7 +50,7 @@ public sealed class NewSessionDialog : DialogBase
     public NewSessionDialog(NewSessionContext ctx)
     {
         _ctx = ctx;
-        Symbol = Instrument.All.Any(i => i.UiName == ctx.Symbol) ? ctx.Symbol : Instrument.All[0].UiName;
+        Symbol = Instrument.Find(ctx.Symbol)?.UiName ?? Instrument.All.FirstOrDefault()?.UiName ?? "";
         Workspace = ctx.ActiveWorkspace ?? ctx.Workspaces.FirstOrDefault();
         MaxContractsText = ctx.MaxContracts.ToString(Inv);
         RthSkip = ctx.RthSkip;
@@ -219,7 +219,7 @@ public sealed class NewSessionDialog : DialogBase
         Kind = p.Kind;
         MatchBalance(p.Balance);
         TagsText = string.Join(", ", p.Tags);
-        if (Instrument.All.Any(i => i.UiName == p.Symbol) && p.Symbol != Symbol) { Symbol = p.Symbol; ApplySymbol(); }
+        if (Instrument.Find(p.Symbol) is { } pi && pi.UiName != Symbol) { Symbol = pi.UiName; ApplySymbol(); }
         StartFrom = p.StartFrom; ExactTimeText = p.ExactTime;
         if (p.Workspace is { } w && _ctx.Workspaces.Contains(w)) Workspace = w;
         Blind = p.Blind;

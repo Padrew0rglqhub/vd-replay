@@ -136,7 +136,7 @@ public sealed class WatchlistViewModel : PanelViewModel
 
     public void Add(string symbol)
     {
-        var inst = Instrument.All.FirstOrDefault(i => i.UiName == symbol);
+        var inst = Instrument.Find(symbol);
         if (inst is null || Rows.Any(r => r.Symbol == inst.UiName)) return;
         Rows.Add(new WatchRow(inst.UiName));
         Raise(nameof(Addable));

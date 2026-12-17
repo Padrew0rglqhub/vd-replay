@@ -70,7 +70,7 @@ public interface IVdrHost
 public static class VdrTools
 {
     public const string Instructions =
-        "VD Replay is a market replay and trading simulator (built-in futures NQ, ES, MGC plus the user's own instruments, e.g. Dukascopy CFD/FX quotes — see 'instruments' in vdr_status). The user replays a historical market bar by bar; " +
+        "VD Replay is a market replay and trading simulator (built-in futures MNQ, ES, MGC plus the user's own instruments, e.g. Dukascopy CFD/FX quotes — see 'instruments' in vdr_status). The user replays a historical market bar by bar; " +
         "everything after the current replay time is the hidden future. These tools let you read the replay, the user's sessions, simulated trades, " +
         "screenshots and notes, and market data cut to the replay time — never ask for or guess what happened later. " +
         "Times: UTC ('Z') and the user's chart time zone ('local'; its IANA name is 'timeZone' in vdr_status); time arguments accept ISO 8601 with Z/offset (UTC) or without a zone (chart time zone). " +
@@ -79,7 +79,7 @@ public static class VdrTools
         "Writing notes/drawings/data (vdr_instrument_add, vdr_data_import, vdr_dukascopy_fetch), controlling the replay and creating custom C# indicators (vdr_indicator_*) only work when the user enabled them in VD Replay Settings → AI. " +
         "Help with analysis and journaling; this is education, not financial advice.";
 
-    private const string SymbolDesc = "Market: NQ, ES, MGC or a user instrument from vdr_status 'instruments' (default: the active chart's symbol).";
+    private const string SymbolDesc = "Market: MNQ, ES, MGC or a user instrument from vdr_status 'instruments' (default: the active chart's symbol).";
     private const string AfterDesc =
         "Lift the replay-time cut for post-hoc backtest analysis. Allowed ONLY together with session_id of a session that is NOT the open one and trade_id " +
         "of a CLOSED trade in it. While another session is open, data never goes past that open session's replay time.";
@@ -329,7 +329,7 @@ public static class VdrTools
         if (string.IsNullOrWhiteSpace(s))
             return h.State().Charts.FirstOrDefault(c => c.Active) is { } c ? Instrument.ByUiName(c.Symbol) : Instrument.Nq;
         s = s.Trim().ToUpperInvariant();
-        return Instrument.All.FirstOrDefault(i => i.UiName == s || i.DataName == s || ("M" + i.UiName) == s)
+        return Instrument.All.FirstOrDefault(i => i.UiName == s || i.DataName == s || ("M" + i.UiName) == s) ?? Instrument.Find(s)
             ?? throw new McpToolException($"Unknown symbol '{s}'. Available: {string.Join(", ", Instrument.All.Select(i => i.UiName))}.");
     }
 
@@ -384,6 +384,7 @@ public static class VdrTools
         var cut = Cutoff(h, a);
         var ivText = a.Str("interval");
         if (string.IsNullOrWhiteSpace(ivText)) ivText = h.State().Charts.FirstOrDefault(c => c.Active && c.Symbol == inst.UiName)?.Interval ?? "5m";
+        if (ChartInterval.TryParse(ivText, out var ivDefault, out _) && ivDefault.IsTickBased && string.IsNullOrWhiteSpace(a.Str("interval"))) ivText = "5m";   // domyślnie z wykresu V/T: czasowe 5m
         if (!ChartInterval.TryParse(ivText, out var iv, out _)) throw new McpToolException($"Bad interval '{ivText}'. Use e.g. 1m, 5m, 15m, 1h, 4h, 1D.");
         var mode = (a.Str("mode") ?? "ETH").Trim().Equals("RTH", StringComparison.OrdinalIgnoreCase) ? SessionMode.Rth : SessionMode.Eth;
         long? from = a.Str("from") is { Length: > 0 } f ? McpMarket.ParseTime(f, "from") : null;

@@ -26,7 +26,7 @@ public sealed class ChartWorkspace : ObservableBase
     {
         _svc = svc; _settings = settings;
         Trading = new TradingHub(this, settings);
-        var st = settings?.Workspace ?? ChartLayoutState.Default(settings?.ChartSymbol ?? "NQ", settings?.ChartInterval ?? "5m", settings?.ChartSession ?? "ETH");
+        var st = settings?.Workspace ?? ChartLayoutState.Default(settings?.ChartSymbol ?? "MNQ", settings?.ChartInterval ?? "5m", settings?.ChartSession ?? "ETH");
         _custom.AddRange(settings?.CustomIntervals ?? []);
         _co = settings is null ? new ChartOptions() : settings.Chart ??= new ChartOptions();
         _co.Normalize();
@@ -82,6 +82,8 @@ public sealed class ChartWorkspace : ObservableBase
     /// <summary>Ticki replaya symbolu (nazwa UI) — te same dni w pamięci co wykres; null = brak (DOM Surface: transakcje i wolumen).</summary>
     internal Func<string, VdReplay.Core.Replay.ITickDayProvider?>? TickProvider { get; set; }
     internal ChartDataService? Data => _svc;
+    /// <summary>Silnik replaya jest w tej chwili ruszany z wątku roboczego (skok, cofnięcie, otwarcie) — nie wolno wtedy dokładać do niego historii; podpina replay.</summary>
+    internal Func<bool>? EngineBusy { get; set; }
     /// <summary>Tryb zrzutów: panele wczytują dane synchronicznie.</summary>
     internal bool SyncLoads { get; set; }
     /// <summary>Okno potwierdzenia (tytuł, treść, przycisk, akcja) — podpina powłoka; null = bez pytania.</summary>
@@ -151,6 +153,8 @@ public sealed class ChartWorkspace : ObservableBase
         _active = Charts[Math.Clamp(st.Active, 0, Charts.Count - 1)];
         BindHistory(_active);
         foreach (var c in Charts) { c.BindHistory(_hg!); c.BindOptions(_co); }
+        PowerPresetStore.EnsureLoaded(Charts.OrderBy(c => c != _active));   // pierwsze uruchomienie: bieżąca konfiguracja (aktywnego wykresu najpierw) = preset domyślny
+        foreach (var c in Charts) c.AutoPickPowerPreset(force: true);
         foreach (var c in Charts) { c.IsActive = c == _active; c.RaiseLayoutState(); }
         Raise(nameof(Active));
         if (quiet) return;
@@ -221,6 +225,13 @@ public sealed class ChartWorkspace : ObservableBase
         if (sig == _histSig) return;
         _histSig = sig;
         foreach (var c in Charts) if (c != source) c.HistoryChangedElsewhere();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Presety Big trades zmienione na jednym wykresie (albo w oknie ustawień): pozostałe wykresy je wczytują od nowa, ustawienia idą do zapisu.</summary>
+    internal void PowerPresetsTouched(ChartViewModel? source)
+    {
+        foreach (var c in Charts) if (c != source) c.ReloadPowerPreset();
         Changed?.Invoke();
     }
 
@@ -338,6 +349,8 @@ public sealed class ChartWorkspace : ObservableBase
         WireChart(c);
         if (_hg is { } hg) c.BindHistory(hg);
         c.BindOptions(_co);
+        PowerPresetStore.EnsureLoaded(Charts.Append(c));
+        c.AutoPickPowerPreset(force: true);
         Charts.Add(c);
         return c;
     }

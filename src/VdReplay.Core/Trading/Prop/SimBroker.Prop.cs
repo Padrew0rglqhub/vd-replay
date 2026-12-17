@@ -77,7 +77,7 @@ public sealed partial class SimBroker
         double k = 0, c = 0;
         foreach (var t in Trades)
         {
-            if (!string.Equals(_spec(t.Symbol).Underlying, underlying, StringComparison.OrdinalIgnoreCase)) return null;
+            if (!string.Equals(_spec(t.Symbol).Underlying, Instrument.Canonical(underlying), StringComparison.OrdinalIgnoreCase)) return null;
             var w = t.Side * t.Qty * PointValue(t.Symbol);
             k += w; c += t.Entry * w;
         }

@@ -12,7 +12,7 @@ internal sealed class DataVdrHost(string dataDir) : IVdrHost
 {
     public string DataDir { get; } = dataDir;
     public List<string> Calls { get; } = [];
-    public string Symbol = "NQ";
+    public string Symbol = "MNQ";
     public VdrState State() => new(null, null, 0, 10, false, [new VdrChart(1, Symbol, "5m", "ETH", false, true)]);
     public TradesExport? OpenExport() => null;
     public M1Bar[]? M1(Instrument inst) => null;
@@ -91,7 +91,7 @@ public class McpDataTests
         var x = st.Single(i => i!["name"]!.GetValue<string>() == "XAUUSD")!;
         Assert.Equal("quotes", x["dataKind"]!.GetValue<string>());
         Assert.False(x["builtIn"]!.GetValue<bool>());
-        Assert.True(st.Single(i => i!["name"]!.GetValue<string>() == "NQ")!["builtIn"]!.GetValue<bool>());
+        Assert.True(st.Single(i => i!["name"]!.GetValue<string>() == "MNQ")!["builtIn"]!.GetValue<bool>());
 
         // footprint na kwotowaniach: czytelny błąd zamiast pustych komórek
         h.Symbol = "XAUUSD";

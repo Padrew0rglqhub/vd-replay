@@ -148,7 +148,7 @@ public sealed partial class CandleChart
                 foreach (var (gx, r) in _gridTime)
                     if (Math.Abs(gx - XCenter(idxCur)) < 80) dc.DrawRectangle(_bg, null, Inflate(r));
                 var st = Stamp(idxCur);
-                var s = VdReplay.Core.Replay.BlindDates.Format(st, _iv.IsDays ? "dd.MM.yyyy" : "dd.MM.yyyy HH:mm");
+                var s = VdReplay.Core.Replay.BlindDates.Format(st, _iv.IsDays ? "dd.MM.yyyy" : Tk ? "dd.MM.yyyy HH:mm:ss" : "dd.MM.yyyy HH:mm");
                 var tt = Txt(s, 11, _text);
                 var tw = tt.Width + 14;
                 var tx = Math.Clamp(x - tw / 2, 0, pw - tw + AxisW - 1);
@@ -236,6 +236,7 @@ public sealed partial class CandleChart
         if (_n == 0 || sec < _c[0].Time) return -1;
         var i = LowerIndex(sec + 1) - 1;   // ostatnia świeca o czasie ≤ sec
         if (i < 0) return -1;
+        if (Tk) return i;   // V/T: świeca i obejmuje czas do otwarcia następnej (za ostatnią — jej własny czas)
         return _iv.IsDays || sec < _c[i].Time + _iv.Minutes * 60L ? i : -1;
     }
 

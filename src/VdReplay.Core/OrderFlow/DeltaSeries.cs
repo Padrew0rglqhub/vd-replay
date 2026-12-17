@@ -111,7 +111,7 @@ public static class DeltaSeries
                                                           Instrument inst, CvdReset reset, ReplayEngine? engine, long noneAnchorSec = 0)
     {
         from = Math.Max(0, from);
-        if (last < from || m1.Length == 0) return ([], []);
+        if (last < from || m1.Length == 0 || iv.IsTickBased) return ([], []);   // delta/CVD po M1 — świece V/T: etap B
         var cnt = last - from + 1;
         var delta = new DeltaBar[cnt]; var cvd = new CvdBar[cnt];
 
@@ -183,6 +183,47 @@ public static class DeltaSeries
             if (!Step(in p)) return (delta, cvd);
         }
         Finish();
+        return (delta, cvd);
+    }
+
+    /// <summary>
+    /// Delta i CVD świec V/T <paramref name="c"/>[from..last] z order flow zebranego przez <see cref="TickCandleBuilder"/> (kupno - sprzedaż agresora z transakcji świecy;
+    /// transakcja podzielona na progu liczy się w obu świecach swoją częścią). CVD zeruje się według <paramref name="reset"/> po czasie otwarcia świecy
+    /// (świeca przecinająca moment zerowania należy do sesji, w której się otworzyła); początek bufora (jeszcze nie doczytane starsze dni) liczy CVD od najstarszej świecy.
+    /// <paramref name="noneAnchorIdx"/> = pierwsza świeca sumy dla <see cref="CvdReset.None"/>. Wynik jak w <see cref="Compute"/>: element k = świeca from+k.
+    /// </summary>
+    public static (DeltaBar[] Delta, CvdBar[] Cvd) ComputeTick(Candle[] c, int from, int last, TickCandleBuilder vt, Instrument inst, CvdReset reset, int noneAnchorIdx = 0)
+    {
+        from = Math.Max(0, from); last = Math.Min(last, Math.Min(vt.Count, c.Length) - 1);
+        if (last < from) return ([], []);
+        var cnt = last - from + 1;
+        var delta = new DeltaBar[cnt]; var cvd = new CvdBar[cnt];
+        var off = new MarketTime.OffsetCursor(MarketTime.NewYork);
+        var rthOpen = (int)inst.RthOpen.TotalSeconds;
+        long Key(long t)
+        {
+            if (reset == CvdReset.None) return 0;
+            var local = t + off.At(t);
+            return M1Builder.FloorDiv(reset == CvdReset.RthOpen ? local - rthOpen : local + 6 * 3600, 86400);
+        }
+
+        var start = from;
+        if (reset == CvdReset.None) start = Math.Clamp(Math.Min(from, noneAnchorIdx), 0, from);
+        else { var k0 = Key(c[from].Time); while (start > 0 && Key(c[start - 1].Time) == k0) start--; }
+
+        long running = 0, curKey = long.MinValue;
+        for (var i = start; i <= last; i++)
+        {
+            var k = Key(c[i].Time);
+            if (k != curKey) { curKey = k; running = 0; }
+            var b = vt.BarAt(i);
+            if (b is null || b.Trades == 0) continue;
+            var open = running;
+            running += b.Buy - b.Sell;
+            if (i < from) continue;
+            delta[i - from] = new DeltaBar(true, b.Buy - b.Sell, b.DMax, b.DMin);
+            cvd[i - from] = new CvdBar(true, open, Math.Max(Math.Max(open, running), open + b.DMax), Math.Min(Math.Min(open, running), open + b.DMin), running);
+        }
         return (delta, cvd);
     }
 
