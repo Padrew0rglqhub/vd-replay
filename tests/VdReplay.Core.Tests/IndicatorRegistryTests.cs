@@ -8,10 +8,10 @@ namespace VdReplay.Core.Tests;
 public class IndicatorRegistryTests
 {
     [Fact]
-    public void Rejestr_ma_cztery_wbudowane_z_unikalnymi_id()
+    public void Rejestr_ma_szesc_wbudowanych_z_unikalnymi_id()
     {
         var all = IndicatorRegistry.All;
-        Assert.Equal(["volume", "delta", "cvd", "heatmap"], all.Select(d => d.Id));
+        Assert.Equal(["volume", "delta", "cvd", "heatmap", "profilelevels", "flowmap"], all.Select(d => d.Id));
         Assert.Equal(IndicatorPlacement.Main, IndicatorRegistry.Find("heatmap")!.Placement);
         Assert.All(all, d => Assert.True(d.BuiltIn));
         Assert.Equal(all.Count, all.Select(d => d.Id).Distinct().Count());
@@ -23,10 +23,10 @@ public class IndicatorRegistryTests
     [Fact]
     public void Wyszukiwanie_po_nazwie_i_opisie_bez_wielkosci_liter()
     {
-        Assert.Equal(4, IndicatorRegistry.Search("").Count);
-        Assert.Equal(4, IndicatorRegistry.Search("   ").Count);
+        Assert.Equal(6, IndicatorRegistry.Search("").Count);
+        Assert.Equal(6, IndicatorRegistry.Search("   ").Count);
         Assert.Equal(["heatmap"], IndicatorRegistry.Search("order book").Select(d => d.Id));
-        Assert.Equal(["delta", "cvd"], IndicatorRegistry.Search("DELTA").Select(d => d.Id));
+        Assert.Equal(["delta", "cvd", "flowmap"], IndicatorRegistry.Search("DELTA").Select(d => d.Id));
         Assert.Equal(["cvd"], IndicatorRegistry.Search("cum del").Select(d => d.Id));
         Assert.Equal(["cvd"], IndicatorRegistry.Search("rth").Select(d => d.Id));   // z opisu
         Assert.Empty(IndicatorRegistry.Search("rsi"));

@@ -45,6 +45,18 @@ public sealed class ChartSpec
     [JsonIgnore]
     public SessionMode SessionMode => string.Equals(Mode, "RTH", StringComparison.OrdinalIgnoreCase) ? SessionMode.Rth : SessionMode.Eth;
 
+    /// <summary>
+    /// Stare zapisy trzymały Profile levels i Flow map w <see cref="Va"/>; teraz to wskaźniki (<see cref="Indicators"/>). Przenosi ustawienia
+    /// (z włączeniem) do wskaźników i zeruje stare pola, żeby przy zapisie nie wróciły. Bezpieczne do wielokrotnego wywołania.
+    /// </summary>
+    public void MigrateLegacy()
+    {
+        if (Va is null || (Va.LegacyLevels is null && Va.LegacyFlow is null)) return;
+        Indicators ??= new IndicatorSettings();
+        if (Va.LegacyLevels is { } l) { Indicators.ProfileLevels = l; Va.LegacyLevels = null; }
+        if (Va.LegacyFlow is { } f) { Indicators.FlowMap = f; Va.LegacyFlow = null; }
+    }
+
     public ChartSpec Clone() { var c = (ChartSpec)MemberwiseClone(); c.Footprint = Footprint?.Clone(); c.Va = Va?.Clone(); c.Indicators = Indicators?.Clone(); c.Tpo = Tpo?.Clone(); c.TpoLayout = TpoLayout?.Clone(); return c; }
 
     public static ChartSpec Of(string symbol, string interval, string mode, int slot = 0) =>
@@ -128,6 +140,7 @@ public sealed class ChartLayoutState
             if (!ChartInterval.TryParse(c.Interval, out var iv, out _)) iv = ChartInterval.M5;
             c.Interval = iv.Label;
             c.Mode = c.SessionMode == SessionMode.Rth ? "RTH" : "ETH";
+            c.MigrateLegacy();
             c.Footprint?.Normalize(); c.Va?.Normalize(); c.Indicators?.Normalize();
             if (c.IsTpo)
             {

@@ -13,7 +13,7 @@ namespace VdReplay.App.Views;
 /// i ustawienia jednego wskaźnika (zębatka w wierszu legendy). Treść ustawień per wskaźnik z mapy <see cref="Builders"/>;
 /// wskaźnik bez wpisu dostaje sam opis.
 /// </summary>
-internal static class IndicatorViews
+internal static partial class IndicatorViews
 {
     private static T Res<T>(string key) where T : class => (T)Application.Current.FindResource(key);
 
@@ -151,6 +151,8 @@ internal static class IndicatorViews
             k.Note("History (how far back): View → History.");
         },
         [IndicatorRegistry.Heatmap] = HeatmapSettingsView,
+        [IndicatorRegistry.ProfileLevels] = LevelsSettings,
+        [IndicatorRegistry.FlowMap] = FlowSettings,
     };
 
     /// <summary>zębatka heatmapy księgi: skala (auto percentyl / ręczna), krycie, bid+ask razem albo osobno, ukrywanie małych zleceń, folder danych.</summary>

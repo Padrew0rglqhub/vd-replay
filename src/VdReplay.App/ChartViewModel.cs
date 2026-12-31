@@ -66,6 +66,7 @@ public sealed class ChartViewModel : ObservableBase
         _svc = svc; _appSettings = settings;
         if (spec is not null)
         {
+            spec.MigrateLegacy();   // stare zapisy: Profile levels / Flow map z Va do wskaźników
             _footprint = spec.Footprint?.Clone() ?? new FootprintSettings();
             _footprint.Normalize();
             _indicators = spec.Indicators?.Clone() ?? new IndicatorSettings();
@@ -506,7 +507,7 @@ public sealed class ChartViewModel : ObservableBase
     {
         get
         {
-            if ((!_footprint.Enabled && !_va.NeedsLevels) || _svc is null) return null;
+            if ((!_footprint.Enabled && !_va.NeedsLevels && !_indicators.NeedsLevels) || _svc is null) return null;
             if (_feed is null || _feedInst != _inst)
             {
                 _feed?.Dispose();

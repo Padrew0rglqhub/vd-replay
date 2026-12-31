@@ -28,7 +28,7 @@ public sealed class CustomIndicatorState
 /// <summary>Rejestr dostępnych wskaźników: cztery wbudowane + własne z <see cref="CustomCatalog"/> (id „custom:&lt;nazwa&gt;”). Kolejność = kolejność w okienku dodawania i w legendzie.</summary>
 public static class IndicatorRegistry
 {
-    public const string Volume = "volume", Delta = "delta", Cvd = "cvd", Heatmap = "heatmap";
+    public const string Volume = "volume", Delta = "delta", Cvd = "cvd", Heatmap = "heatmap", ProfileLevels = "profilelevels", FlowMap = "flowmap";
 
     public static IReadOnlyList<IndicatorDef> All { get; } =
     [
@@ -40,6 +40,10 @@ public static class IndicatorRegistry
             s => s.Cvd, (s, v) => s.Cvd = v, s => (s.Reset switch { CvdReset.RthOpen => "RTH", CvdReset.None => "None", _ => "Day" }) + (s.CvdMa ? $" MA{s.CvdMaPeriod}" : "")),
         new(Heatmap, "Heatmap (order book)", "Resting limit orders (level 2) as a heat map under the candles, up to the replay time; needs recorded book data", IndicatorPlacement.Main, true,
             s => s.Heatmap, (s, v) => s.Heatmap = v, s => s.Heat.Params()),
+        new(ProfileLevels, "Profile levels", "Previous/current day, week and session profiles: POC, value area, strongest HVN/LVN, naked POCs, composite", IndicatorPlacement.Main, true,
+            s => s.ProfileLevels.Enabled, (s, v) => s.ProfileLevels.Enabled = v, _ => ""),
+        new(FlowMap, "Flow map", "Delta/volume profile strip (Globex or NY), delta outlier groups, levels (prior day/week, overnight, IB, opens, VWAPs) and star-scored zones", IndicatorPlacement.Main, true,
+            s => s.FlowMap.Enabled, (s, v) => s.FlowMap.Enabled = v, _ => ""),
     ];
 
     /// <summary>Wbudowany wskaźnik albo własny („custom:&lt;nazwa&gt;”; opis z katalogu, gdy jest — bez katalogu nazwa pliku i miejsce w podoknie).</summary>

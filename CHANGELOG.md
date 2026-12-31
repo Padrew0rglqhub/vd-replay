@@ -2,6 +2,30 @@
 
 All notable changes to VD Replay are listed here, newest first.
 
+## 1.2.0 - 2026-12-31
+
+Three new order-flow tools. All of them work in a replay with trades up to the cursor only, so nothing from the future leaks in.
+
+### Order bubbles (volume-analysis toolbar, next to Big trades)
+- Every large single order is drawn as a bubble at its average price: a run of same-side trades a few milliseconds apart counts as one order. Bubble size follows the contracts.
+- Absorption: if price does not move at least 4 ticks in the aggressor's direction within 10 seconds, the order is drawn as a ring with a cross (passive liquidity soaked it up).
+- Level lines and labels for the largest bubbles on screen, a white ring on the newest ones, Glossy / Flat / Ring styles.
+- Defaults: 200 contracts minimum, 4 hours of history. Works on time and volume/tick charts.
+
+### Profile levels (Indicators)
+- Volume profiles of the previous and current day and week, a composite of the last N days, and the cash, overnight and one custom session.
+- Each profile gives POC, VAH/VAL, a shaded value area and only the strongest HVNs and LVNs, plus naked POCs from earlier days.
+- Optional histograms inside each session and a composite docked to the right edge with a shape badge (P / b / D).
+- One label per price: close levels merge ("pd VAH · w POC"), levels near the price light up. Looks good with zero configuration.
+
+### Flow map (Indicators)
+- A strip at the right edge with the delta-over-volume profile of the Globex or the cash session: VAH / POC / VAL and delta outlier groups (T = trapped), with dots on the candles that built them.
+- Levels: previous day and week O/H/L/C and value, this week's value, overnight high/low and value, Asia / London / NY initial balances and opening ranges, session opens, session VWAPs, and your own plan levels.
+- Zones scored with stars (profile structure, value edges, extremes, order-flow groups, holds), tagged S / R / IN.
+- Tape marks (exhaustion, delta flip, CVD divergence, absorption) when a closed 1-minute bar tests a starred zone and closes back out, with an optional sound.
+- Strength meter for the last closed bars, strong-flip diamonds (09:30-12:00 ET) with a paper result on click, and a plan coach (Wait / Go / Hold / Off plan / Done on 5-minute closes) that reads your replay trades and never places an order.
+- New York time with daylight saving is handled automatically. Time charts only; point-based defaults are tuned for NQ / MNQ.
+
 ## 1.1.0 - 2026-12-17
 
 - Volume and tick charts (1000V, 500T...): Left/Right/Step profiles and custom profiles, VWAPs (with deviation bands) and custom VWAPs, Time statistics and Time histogram now work like on time charts. Everything is built from the candles loaded in the chart (the axis is the candle index; periods such as Today or 1 hour are taken from the trade time of each candle), so a period reaches only as far back as the history you have loaded by scrolling left. Only the tape (bar select) stays off.

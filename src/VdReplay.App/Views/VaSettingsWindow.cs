@@ -18,6 +18,7 @@ public sealed class VaSettingsView : UserControl
         new("Step profile", ["Step profile #1", "Step profile #2", "Step profile #3", "Step profile #4", "Step profile #5"]),
         new("Left profile"), new("Right profile"), new("Time statistics"), new("Time histogram"),
         new("VWAP", ["VWAP #1", "VWAP #2", "VWAP #3", "VWAP #4", "VWAP #5"]),
+        new("Order bubbles"),
         new("Big trades", [VaSettingsNav.PresetsGroup, "Big trades #1", "Big trades #2", "Big trades #3", "Big trades #4", "Big trades #5"]),
     ];
 
@@ -99,6 +100,7 @@ public sealed class VaSettingsView : UserControl
         for (var i = 0; i < va.Steps.Length; i++) { var j = i; k.Row("Step profile #" + (j + 1), k.History(() => _vm.Va.Steps[j].History)); }
         for (var i = 0; i < va.Vwaps.Length; i++) { var j = i; k.Row("VWAP #" + (j + 1), k.History(() => _vm.Va.Vwaps[j].History)); }
         for (var i = 0; i < va.Power.Length; i++) { var j = i; k.Row("Big trades #" + (j + 1), k.History(() => _vm.Va.Power[j].History)); }
+        k.Row("Order bubbles", k.History(() => _vm.Va.Bubbles.History));
         k.Row("Time statistics", k.History(() => _vm.Va.TimeStats.History));
         k.Row("Time histogram", k.History(() => _vm.Va.TimeHist.History));
         k.Row("Delta / CVD", k.History(() => _vm.Indicators.History));

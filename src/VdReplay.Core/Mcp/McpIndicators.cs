@@ -35,6 +35,18 @@ public static class McpIndicators
                     [], "Visual order book heat map — use vdr_depth for the book at a time or a range summary."));
                 continue;
             }
+            if (d.Id == IndicatorRegistry.ProfileLevels)
+            {
+                var pl = ind.ProfileLevels;
+                res.Add(new(d.Id, d.Name, "main", ind.IsHidden(d.Id), new { rowTicks = pl.RowTicks, valueAreaPct = pl.ValueAreaPct, compositeDays = pl.CompositeDays, nakedDays = pl.NakedDays }, [], "Visual — profile levels (POC, VAH/VAL, nodes, naked POCs); use vdr_profile for the numbers."));
+                continue;
+            }
+            if (d.Id == IndicatorRegistry.FlowMap)
+            {
+                var fm = ind.FlowMap;
+                res.Add(new(d.Id, d.Name, "main", ind.IsHidden(d.Id), new { session = fm.Show.ToString(), outlierMult = fm.OutlierMult, minDelta = fm.MinDelta, minStars = fm.MinStars }, [], "Visual — delta/volume profile strip, levels and star-scored zones; use vdr_profile / vdr_footprint for the numbers."));
+                continue;
+            }
             string[] series = d.Id switch
             {
                 IndicatorRegistry.Volume => ["volume"],
@@ -60,6 +72,7 @@ public static class McpIndicators
             if (va.Ts.Enabled) res.Add(new("ts", "Time & sales overlay", "main", false, null, [], "Visual — use vdr_ticks."));
             if (va.TimeStats.Enabled) res.Add(new("timestats", "Time statistics", "main", false, null, [], "Visual — not a series."));
             if (va.TimeHist.Enabled) res.Add(new("timehist", "Time histogram", "main", false, null, [], "Visual — not a series."));
+            if (va.Bubbles.Enabled) res.Add(new("bubbles", "Order bubbles", "main", false, new { minSize = va.Bubbles.MinSize, aggregationMs = va.Bubbles.AggregationMs, detectAbsorption = va.Bubbles.DetectAbsorption, absorbTicks = va.Bubbles.AbsorbTicks, absorbSeconds = va.Bubbles.AbsorbSeconds }, [], "Visual markers of large single orders — use vdr_ticks."));
             for (var i = 0; i < va.Power.Length; i++) if (va.Power[i].Enabled || va.PowerRth?[i].Enabled == true) res.Add(new($"power{i + 1}", $"Power trades #{i + 1}", "main", false, null, [], "Visual markers of big trades — use vdr_ticks."));
         }
         if (c.Footprint) res.Add(new("footprint", "Footprint", "main", false, null, [], "Visual — use vdr_footprint."));

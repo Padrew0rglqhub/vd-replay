@@ -27,6 +27,9 @@ A full list of what the app does. For build instructions and data sources see th
 - **Footprint** (cluster): bid × ask, volume, delta, trades; imbalances (diagonal, three thresholds), stacked imbalances, POC and value area per candle; smooth switch to plain candles when zoomed out.
 - **Delta** and **Cumulative delta** panes; CVD reset by trading day, RTH open or never, optional moving average.
 - **Big trades** (aggressive volume clusters): size threshold, time window, side, filters by delta and size, circle / square / triangle / area markers, tooltips and sound alerts.
+- **Profile levels** (indicator, add it from Indicators): previous / current day and week, last-N-days composite and cash / overnight / custom session profiles with POC, value area, strongest HVN / LVN and naked POCs; histograms in the session or docked right, merged labels with distance from price; replay-safe (nothing after T).
+- **Flow map** (indicator, add it from Indicators): fixed strip at the right edge with the Globex or cash-session delta/volume profile (VAH / POC / VAL, delta outlier groups with trapped marks and the candles that built them), level lines and merged tags (previous day / week, overnight, initial balances, opening ranges, opens, session VWAPs, plan levels) and star-scored zones (support / resistance / in); New York time with DST, replay-safe (nothing after T), time charts. Also: tape marks at starred zones (EXH / FLIP / DIV / ABS on a closed bar that reaches the zone and closes back out, far-edge rule for wide and single-print zones, sound on a new mark during playback), strength meter, strong-flip diamonds with a paper result on click, and a plan coach (Wait / Go / Hold / Off plan / Done on 5-minute closes for the replay's trading day; reads your replay trades, never places or changes orders).
+- **Order bubbles** (single large orders): bubbles at the order's VWAP price sized by contracts, absorption detection (ring with a cross), level lines for the largest, newest highlighted in a replay, three styles.
 - **Volume profiles**: left and right session profiles, step profiles (by period), custom profile and custom range; POC, value area, labels.
 - **TPO** (market profile): letters or boxes, split / merge, POC, value area, initial balance, single prints, statistics table, delta and volume per profile.
 - **VWAP** and custom VWAP.
@@ -37,7 +40,7 @@ A full list of what the app does. For build instructions and data sources see th
 
 ## Indicators
 
-- Built-in: Volume, Delta, Cumulative delta, Heatmap.
+- Built-in: Volume, Delta, Cumulative delta, Heatmap, Profile levels, Flow map (both described under Order flow and volume analysis).
 - Settings window per indicator: **Inputs** (parameters and colors) and **Visibility** (show only on chosen minute / hour / day intervals); reset or save as default; cancel restores everything.
 - **Custom indicators in C#**: write, compile and run inside the app, inputs and line colors in the settings window, price-chart or own pane.
 

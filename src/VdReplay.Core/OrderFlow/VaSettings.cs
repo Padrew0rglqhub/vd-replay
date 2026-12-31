@@ -442,6 +442,15 @@ public sealed class VaSettings
     /// <summary>Prawy panel z tabelą stref Big trades (otwiera się razem z pierwszą włączoną instancją; przycisk w okienku go zamyka/otwiera).</summary>
     public bool PowerTable { get; set; }
 
+    /// <summary>Order bubbles: zlecenia jako bańki na wykresie (patrz <see cref="OrderBubbles"/>); osobne od Big trades.</summary>
+    public OrderBubbleSettings Bubbles { get; set; } = new();
+
+    /// <summary>Tylko do wczytania starych zapisów: Profile levels jest teraz wskaźnikiem (<see cref="IndicatorSettings.ProfileLevels"/>); <see cref="ChartSpec.MigrateLegacy"/> przenosi i zeruje.</summary>
+    [JsonPropertyName("Levels"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ProfileLevelsSettings? LegacyLevels { get; set; }
+
+    /// <summary>Tylko do wczytania starych zapisów: Flow map jest teraz wskaźnikiem (<see cref="IndicatorSettings.FlowMap"/>); <see cref="ChartSpec.MigrateLegacy"/> przenosi i zeruje.</summary>
+    [JsonPropertyName("Flow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public FlowMapSettings? LegacyFlow { get; set; }
+
     public List<CustomVwap> CustomVwaps { get; set; } = [];
 
     public int NextVwapId() => 1 + Math.Max(CustomVwaps.Select(x => x.Id).DefaultIfEmpty(0).Max(), 0);
@@ -452,10 +461,10 @@ public sealed class VaSettings
 
     public VaSettings Clone() => JsonSerializer.Deserialize<VaSettings>(JsonSerializer.Serialize(this))!;
 
-    [JsonIgnore] public bool Any => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || Vwaps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || CustomVwaps.Count > 0 || Ts.Enabled || TimeStats.Enabled || TimeHist.Enabled || PowerOn;
+    [JsonIgnore] public bool Any => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || Vwaps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || CustomVwaps.Count > 0 || Ts.Enabled || TimeStats.Enabled || TimeHist.Enabled || PowerOn || Bubbles.Enabled;
 
     /// <summary>Czy któreś narzędzie potrzebuje poziomów ceny z ticków (jak footprint).</summary>
-    [JsonIgnore] public bool NeedsLevels => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || TimeStats.Enabled || (TimeHist.Enabled && TimeHist.Field != VaField.Volume) || PowerOn;
+    [JsonIgnore] public bool NeedsLevels => Left.Enabled || Right.Enabled || Steps.Any(x => x.Enabled) || CustomProfiles.Count > 0 || TimeStats.Enabled || (TimeHist.Enabled && TimeHist.Field != VaField.Volume) || PowerOn || Bubbles.Enabled;
 
     public void Normalize()
     {
@@ -467,6 +476,9 @@ public sealed class VaSettings
         Ts ??= new();
         TimeStats ??= new(); TimeStats.Normalize();
         TimeHist ??= new(); TimeHist.Normalize();
+        Bubbles ??= new(); Bubbles.Normalize();
+        LegacyLevels?.Normalize();
+        LegacyFlow?.Normalize();
         var pw = Power ?? [];
         Power = Enumerable.Range(0, 5).Select(i => i < pw.Length && pw[i] is not null ? pw[i] : new PowerTradeSettings()).ToArray();
         foreach (var x in Power) x.Normalize();

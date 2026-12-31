@@ -62,6 +62,7 @@ public sealed partial class CandleChart
             if (_va.Steps.Any(x => x.Enabled)) foreach (var s in _va.Steps.Where(x => x.Enabled)) Add("STEP PROFILE", s.History);
             foreach (var s in _va.Vwaps.Where(x => x.Enabled)) Add("VWAP", s.History);
             foreach (var s in _va.Power.Where((x, k) => x.Enabled || _va.PowerRth?[k].Enabled == true)) Add("BIG TRADES", s.History);
+            if (_va.Bubbles.Enabled) Add("ORDER BUBBLES", _va.Bubbles.History);
             if (_va.TimeStats is { Enabled: true } ts) Add("TIME STATISTICS", ts.History);
             if (_va.TimeHist is { Enabled: true } th2) Add("TIME HISTOGRAM", th2.History);
         }
@@ -104,15 +105,20 @@ public sealed partial class CandleChart
     private void DrawVaBack(DrawingContext dc, double pw, double ph, double lo, double hi, int first, int last)
     {
         _vaPending = false; _vaLabels.Clear();
-        if (_va is null || _feed is null || _inst is null) return;
-        var t = Now();
-        if (_va.Left.Enabled) DrawSideProfile(dc, _va.Left, true, pw, ph, lo, hi, first, last);
-        if (_va.Right.Enabled) DrawSideProfile(dc, _va.Right, false, pw, ph, lo, hi, first, last);
-        var t2 = Now(); ToolTicks[TP.Side] += t2 - t;
-        foreach (var sp in _va.Steps) if (sp.Enabled) DrawStepProfile(dc, sp, pw, ph, lo, hi, first, last);
-        var t3 = Now(); ToolTicks[TP.Step] += t3 - t2;
-        DrawCustomProfiles(dc, pw, ph, lo, hi);
-        ToolTicks[TP.CustomProf] += Now() - t3;
+        if (_feed is null || _inst is null) return;
+        if (_va is not null)
+        {
+            var t = Now();
+            if (_va.Left.Enabled) DrawSideProfile(dc, _va.Left, true, pw, ph, lo, hi, first, last);
+            if (_va.Right.Enabled) DrawSideProfile(dc, _va.Right, false, pw, ph, lo, hi, first, last);
+            var t2 = Now(); ToolTicks[TP.Side] += t2 - t;
+            foreach (var sp in _va.Steps) if (sp.Enabled) DrawStepProfile(dc, sp, pw, ph, lo, hi, first, last);
+            var t3 = Now(); ToolTicks[TP.Step] += t3 - t2;
+            DrawCustomProfiles(dc, pw, ph, lo, hi);
+            ToolTicks[TP.CustomProf] += Now() - t3;
+        }
+        DrawLevelsBack(dc, pw, ph, lo, hi);
+        DrawFlowBack(dc, pw, ph, lo, hi);
     }
 
     /// <summary>Indeks pierwszej świecy o czasie &gt;= <paramref name="time"/> (n, gdy wszystkie wcześniejsze).</summary>
@@ -186,6 +192,9 @@ public sealed partial class CandleChart
         DrawCustomVwaps(dc, pw, ph, lo, hi, first, last);
         ToolTicks[TP.Vwap] += Now() - tv;
         DrawPowerTrades(dc, pw, ph, lo, hi, first, last);
+        DrawOrderBubbles(dc, pw, ph, lo, hi, first, last);
+        DrawLevelsFront(dc, pw, ph, lo, hi);
+        DrawFlowFront(dc, pw, ph, lo, hi, first, last);
         if (_vaPending) dc.DrawText(Txt("Calculating profile…", 11, _muted), new Point(10, 62));
     }
 

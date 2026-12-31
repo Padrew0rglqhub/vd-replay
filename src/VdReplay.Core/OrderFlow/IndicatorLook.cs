@@ -76,6 +76,8 @@ public static class IndicatorLook
         {
             case IndicatorRegistry.Cvd: dst.Reset = src.Reset; dst.CvdMa = src.CvdMa; dst.CvdMaPeriod = src.CvdMaPeriod; break;
             case IndicatorRegistry.Heatmap: dst.Heat = (src.Heat ?? new()).Clone(); break;
+            case IndicatorRegistry.ProfileLevels: { var on = dst.ProfileLevels.Enabled; dst.ProfileLevels = IndicatorSettings.JsonClone(src.ProfileLevels ?? new()); dst.ProfileLevels.Enabled = on; break; }
+            case IndicatorRegistry.FlowMap: { var on = dst.FlowMap.Enabled; dst.FlowMap = IndicatorSettings.JsonClone(src.FlowMap ?? new()); dst.FlowMap.Enabled = on; break; }
         }
         var prefix = id + ".";
         foreach (var k in dst.Colors.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) dst.Colors.Remove(k);

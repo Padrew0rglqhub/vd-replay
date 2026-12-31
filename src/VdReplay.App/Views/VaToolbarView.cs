@@ -29,6 +29,7 @@ public sealed class VaToolbarView : UserControl
         new("CUSTOM VWAP", "Click on the chart to anchor a VWAP", null, null, null, "vwap"),
         new("VWAP", "Volume weighted average price of every successive period (#1-#5)", "VWAP", vm => vm.Va.Vwaps.Any(x => x.Enabled), vm => { vm.Va.Vwaps[0].Enabled = true; vm.VaChanged(); }),
         new("TAPE", "Tape panel: click a candle (BAR SELECT) to see its trades", "TAPE", vm => vm.Va.Ts.Enabled, vm => { vm.Va.Ts.Enabled = !vm.Va.Ts.Enabled; vm.VaChanged(); }, null, true),
+        new("ORDER BUBBLES", "Bubbles for large single orders (a run of same-side trades), with absorption", "Order bubbles", vm => vm.Va.Bubbles.Enabled, vm => { vm.Va.Bubbles.Enabled = true; vm.VaChanged(); }),
         new("BIG TRADES", "Zones where a large volume traded in a short time (#1-#5)", "Big trades", vm => vm.Va.PowerOn, vm => { vm.Va.Power[0].Enabled = true; vm.Va.PowerTable = true; vm.VaChanged(); }),
     ];
 

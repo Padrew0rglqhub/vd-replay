@@ -59,7 +59,16 @@ public sealed partial class CandleChart
             var x0 = Math.Max(0, Floor05(XCenter(Math.Min(a, _n - 1)) - _barW / 2));
             if (a >= _n || x0 >= pw) continue;
             var brush = OptBrush(s.Color, d.DefaultColorKey);
-            if (lines) dc.DrawLine(OptPen(brush, s.Style, s.Width), new Point(x0, y), new Point(pw, y));
+            if (lines)
+            {
+                var pen = OptPen(brush, s.Style, s.Width);
+                if (_flowPanel.Width > 0 && y >= _flowPanel.Top && y <= _flowPanel.Bottom && x0 < _flowPanel.Right)      // linia nie przecina panelu Flow map
+                {
+                    if (x0 < _flowPanel.X) dc.DrawLine(pen, new Point(x0, y), new Point(_flowPanel.X, y));
+                    if (_flowPanel.Right < pw) dc.DrawLine(pen, new Point(_flowPanel.Right, y), new Point(pw, y));
+                }
+                else dc.DrawLine(pen, new Point(x0, y), new Point(pw, y));
+            }
             var value = price.ToString("N" + dec, Inv).Replace(',', ' ');
             var custom = s.CustomText.Length > 0 ? s.CustomText : d.Title;
             var text = s.Format switch
@@ -70,7 +79,9 @@ public sealed partial class CandleChart
                 _ => d.Title + " " + value,
             };
             var t = Txt(text, 10.5, brush);
-            var r = new Rect(pw - t.Width - 8, d.LabelBelow ? y + 2 : y - t.Height - 2, t.Width + 6, t.Height);
+            var stripW = FlowStripW(pw);
+            var r = new Rect(pw - stripW - t.Width - (stripW > 0 ? 14 : 8), d.LabelBelow ? y + 2 : y - t.Height - 2, t.Width + 6, t.Height);   // przy pasku Flow map zostaje odstęp od jego nagłówka
+            if (_flowPanel.Width > 0 && r.IntersectsWith(_flowPanel)) r.X = _flowPanel.X - r.Width - 8;                                     // i panel trenera / miernika
             for (var n = 0; n < 12 && taken.Any(x => x.IntersectsWith(r)); n++) r.Y += d.LabelBelow ? t.Height : -t.Height;   // etykiety jednej ceny układają się obok siebie
             taken.Add(r);
             if (!labels) continue;

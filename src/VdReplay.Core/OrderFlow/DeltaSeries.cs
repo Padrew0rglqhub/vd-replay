@@ -18,6 +18,12 @@ public sealed class IndicatorSettings
     public bool Heatmap { get; set; }
     /// <summary>Ustawienia heatmapy (zostają po usunięciu wskaźnika, na wypadek ponownego dodania).</summary>
     public global::VdReplay.Core.Depth.HeatmapSettings Heat { get; set; } = new();
+    /// <summary>Profile levels (dzień/tydzień/sesje z POC, VA, węzłami); dodany = <see cref="ProfileLevelsSettings.Enabled"/>. Zostaje po usunięciu wskaźnika.</summary>
+    public ProfileLevelsSettings ProfileLevels { get; set; } = new();
+    /// <summary>Flow map (pasek profilu delta/wolumen, poziomy, strefy z gwiazdkami); dodany = <see cref="FlowMapSettings.Enabled"/>. Zostaje po usunięciu wskaźnika.</summary>
+    public FlowMapSettings FlowMap { get; set; } = new();
+    /// <summary>Któryś z wskaźników rysowanych z poziomów ticków (jak footprint) jest dodany — wykres potrzebuje danych poziomów.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool NeedsLevels => ProfileLevels.Enabled || FlowMap.Enabled;
     public double DeltaHeight { get; set; } = 110;
     public double CvdHeight { get; set; } = 110;
     public CvdReset Reset { get; set; } = CvdReset.TradingDay;
@@ -73,13 +79,18 @@ public sealed class IndicatorSettings
     }
 
     /// <summary>Czy jest co zapisać w sesji (stare sesje bez wskaźników mają tu null — tak zostaje).</summary>
-    public bool HasState => Delta || Cvd || Volume || Heatmap || CvdMa || LegendCollapsed || Hidden.Count > 0 || Reset != CvdReset.TradingDay || CvdMaPeriod != 20 || Custom.Count > 0 || Colors.Count > 0 || Visibility.Count > 0;
+    public bool HasState => Delta || Cvd || Volume || Heatmap || NeedsLevels || CvdMa || LegendCollapsed || Hidden.Count > 0 || Reset != CvdReset.TradingDay || CvdMaPeriod != 20 || Custom.Count > 0 || Colors.Count > 0 || Visibility.Count > 0;
 
-    public IndicatorSettings Clone() { var c = (IndicatorSettings)MemberwiseClone(); c.History = (History ?? HistorySpan.Defaults.Panes).Clone(); c.Hidden = [.. Hidden ?? []]; c.Custom = (Custom ?? []).Select(x => x.Clone()).ToList(); c.Heat = (Heat ?? new()).Clone(); c.Colors = new(Colors ?? []); c.Visibility = (Visibility ?? []).ToDictionary(kv => kv.Key, kv => kv.Value.Clone()); return c; }
+    public IndicatorSettings Clone() { var c = (IndicatorSettings)MemberwiseClone(); c.History = (History ?? HistorySpan.Defaults.Panes).Clone(); c.Hidden = [.. Hidden ?? []]; c.Custom = (Custom ?? []).Select(x => x.Clone()).ToList(); c.Heat = (Heat ?? new()).Clone(); c.ProfileLevels = JsonClone(ProfileLevels ?? new()); c.FlowMap = JsonClone(FlowMap ?? new()); c.Colors = new(Colors ?? []); c.Visibility = (Visibility ?? []).ToDictionary(kv => kv.Key, kv => kv.Value.Clone()); return c; }
+
+    /// <summary>Głęboka kopia obiektu ustawień przez JSON (te same klasy zapisują się w sesji).</summary>
+    internal static T JsonClone<T>(T x) => System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(x))!;
 
     public void Normalize()
     {
-        Hidden = (Hidden ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();   // nieznane id (np. przyszłe własne wskaźniki) zostają
+        ProfileLevels ??= new(); ProfileLevels.Normalize();
+        FlowMap ??= new(); FlowMap.Normalize();
+        Hidden =(Hidden ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();   // nieznane id (np. przyszłe własne wskaźniki) zostają
         History ??= HistorySpan.Defaults.Panes; History.Normalize();
         Custom = (Custom ?? []).Where(c => c is not null && global::VdReplay.Core.Custom.CustomCatalog.ValidName(c.Name)).DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var c in Custom) { c.Inputs ??= []; c.Colors ??= []; c.Height = double.IsNaN(c.Height) ? 110 : Math.Clamp(c.Height, 40, 600); }

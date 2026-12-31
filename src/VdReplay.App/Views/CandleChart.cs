@@ -231,7 +231,7 @@ public sealed partial class CandleChart : FrameworkElement
     {
         if (_n == 0) return;
         _resetPending = false; _animActive = false; _viewReq = null;
-        _right = ChartMath.RightForLast(_n, RightSlots, PlotW, _barW);
+        _right = ChartMath.RightForLast(_n, RightSlots + (int)Math.Ceiling(FlowMarginPx() / Math.Max(_barW, 1)), PlotW, _barW);
         if (_cvSaved is null) _auto = true;
         else { ref readonly var k = ref _c[_n - 1]; (_lo, _hi) = ClusterView.Center(k.Low, k.High, _hi - _lo); }   // Footprint view: skala ręczna, wyśrodkuj na ostatniej świecy
         InvalidateBase();
@@ -241,8 +241,9 @@ public sealed partial class CandleChart : FrameworkElement
     {
         _resetPending = false;
         var slots = Math.Min(_n, DefaultVisible) + RightSlots;
-        _barW = Math.Clamp(PlotW / Math.Max(slots, 1), MinBarW, MaxBarW);
-        _right = _n + RightSlots;
+        var mpx = FlowMarginPx();   // Flow map: pasek przy prawej krawędzi nie zasłania ostatnich świec
+        _barW = Math.Clamp((PlotW - mpx) / Math.Max(slots, 1), MinBarW, MaxBarW);
+        _right = _n + RightSlots + mpx / _barW;
         _auto = true;
     }
 
@@ -354,7 +355,7 @@ public sealed partial class CandleChart : FrameworkElement
             int lo2 = 0, hi2 = _n;
             while (lo2 < hi2) { var mid = (lo2 + hi2) >>> 1; if (_c[mid].Time <= vr.End) lo2 = mid + 1; else hi2 = mid; }
             _barW = Math.Clamp(PlotW / (vr.Visible + 1.5), MinBarW, MaxSlot);
-            _right = Math.Max(lo2, 1) + 0.2;
+            _right = Math.Max(lo2, 1) + 0.2 + FlowMarginPx() / _barW;
             _followSpan = vr.PriceSpan;   // > 0: zakres pionowy o zadanej rozpiętości (pkt) wokół ostatniej świecy widoku (przybliżenie komórek footprintu)
         }
         StepAnim();
@@ -805,6 +806,7 @@ public sealed partial class CandleChart : FrameworkElement
         if (LegendMouseDown(p, e)) { e.Handled = true; return; }
         if (TradeMouseDown(p, e)) { e.Handled = true; return; }
         if (DrMouseDown(p, e)) { e.Handled = true; return; }
+        if (FlowMouseDown(p)) { e.Handled = true; return; }
         if (VaMouseDown(p, e)) { e.Handled = true; return; }
         if (StatsEdgeAt(p)) { _statResizing = true; _statResizeStartY = p.Y; _statResizeStartRow = StatRowH; CaptureMouse(); e.Handled = true; return; }
         var div = DividerAt(p);

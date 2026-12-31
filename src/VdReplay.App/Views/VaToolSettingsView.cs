@@ -56,6 +56,7 @@ public sealed class VaToolSettingsView : UserControl
             case "VWAP": VwapQuick(); break;
             case "Time statistics": TimeStats(); break;
             case "Time histogram": TimeHist(); break;
+            case "Order bubbles": BubblesSettings(); break;
             case "Big trades": PowerQuick(); break;
             case VaSettingsNav.PresetsGroup: PowerPresets(); break;
             case var g when g.StartsWith("Custom profile #") && int.TryParse(g["Custom profile #".Length..], out var cid) && V.CustomProfiles.FirstOrDefault(x => x.Id == cid) is { } cp:
@@ -323,6 +324,40 @@ public sealed class VaToolSettingsView : UserControl
         var sw = _k.Switch(on, setOn); sw.Margin = new Thickness(0, 0, 10, 0);
         p.Children.Add(sw); p.Children.Add(_k.FilePick(file, setFile));
         return p;
+    }
+
+    // ───────────────────────── Order bubbles ─────────────────────────
+    private static readonly (BubbleShow M, string L)[] BubbleShows = [(BubbleShow.All, "All"), (BubbleShow.AbsorbedOnly, "Absorbed only"), (BubbleShow.HideAbsorbed, "Hide absorbed")];
+    private static readonly (BubbleStyle S, string L)[] BubbleStyles = [(BubbleStyle.Glossy, "Glossy"), (BubbleStyle.Flat, "Flat"), (BubbleStyle.Ring, "Ring")];
+
+    private void BubblesSettings()
+    {
+        var s = V.Bubbles;
+        Title("Order bubbles");
+        _k.Section("General");
+        _k.SwitchRow("Enabled", () => s.Enabled, v => s.Enabled = v);
+        _k.Section("Filter");
+        _k.Row("Min size", _k.Num(() => s.MinSize, v => s.MinSize = v, "contracts"));
+        _k.Row("Aggregation", _k.Num(() => s.AggregationMs, v => s.AggregationMs = v, "ms"));
+        _k.Section("Absorption");
+        _k.SwitchRow("Detect absorption", () => s.DetectAbsorption, v => s.DetectAbsorption = v);
+        _k.Row("Follow-through", _k.Num(() => s.AbsorbTicks, v => s.AbsorbTicks = v, "ticks"));
+        _k.Row("Window", _k.Num(() => s.AbsorbSeconds, v => s.AbsorbSeconds = v, "s"));
+        _k.Row("Show", _k.Dropdown(BubbleShows.Select(x => (x.M, x.L)), () => s.ShowMode, v => s.ShowMode = v, 130));
+        _k.Section("Bubble");
+        _k.Row("Style", _k.Dropdown(BubbleStyles.Select(x => (x.S, x.L)), () => s.Style, v => s.Style = v, 110));
+        _k.Row("Min radius", _k.Num(() => s.MinRadius, v => s.MinRadius = v, "px"));
+        _k.Row("Max radius", _k.Num(() => s.MaxRadius, v => s.MaxRadius = v, "px"));
+        _k.Row("Opacity", _k.Num(() => s.Opacity, v => s.Opacity = v, "/ 255"));
+        _k.SwitchRow("Center on bar", () => s.CenterOnBar, v => s.CenterOnBar = v);
+        _k.SwitchRow("Show text", () => s.ShowText, v => s.ShowText = v);
+        _k.Row("Highlight newest", _k.Num(() => s.NewestSeconds, v => s.NewestSeconds = v, "s"));
+        _k.Section("Lines");
+        _k.Row("Level lines", _k.Num(() => s.LineCount, v => s.LineCount = v, "largest"));
+        _k.Section("Colors");
+        _k.Row("Buy", PtColor(() => s.BuyColor, c => s.BuyColor = c, "ImbBuyBrush"));
+        _k.Row("Sell", PtColor(() => s.SellColor, c => s.SellColor = c, "ImbSellBrush"));
+        if (!_quick) _k.Note("An order is a run of trades of the same side where each trade comes within Aggregation of the previous one; its price is the VWAP of the run. Orders of at least Min size are drawn; the one still running at T is drawn too. After an order ends, the next Window seconds are watched: price moving Follow-through ticks the order's way = followed through, no such move = absorbed (ring with a cross). Highlight newest rings bubbles that ended within that many seconds of T (replay). Level lines mark the largest bubbles on the right edge (0 = off)." + HistoryNote);
     }
 
     // ───────────────────────── Time histogram / statistics ─────────────────────────
